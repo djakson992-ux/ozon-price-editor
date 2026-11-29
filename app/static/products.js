@@ -60,6 +60,9 @@ if (filterForm) {
 }
 
 const gridRegion = document.querySelector(".table-scroll");
+gridRegion?.addEventListener("error", event => {
+    if (event.target.matches?.(".product-thumb img")) event.target.hidden = true;
+}, true);
 const schemeSelector = filterForm?.elements.payout_scheme;
 const catalog = filterForm?.closest(".catalog");
 const pageSize = document.querySelector("#catalog-page-size");

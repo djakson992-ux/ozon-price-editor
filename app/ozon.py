@@ -1,8 +1,10 @@
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
@@ -93,6 +95,7 @@ class Product:
     stock_total: int | None = None
     sale_costs: dict | None = None
     sku: int | None = None
+    image_url: str | None = None
 
 
 class CatalogError(Exception):
@@ -170,6 +173,27 @@ def product_sku(item: dict[str, Any]) -> int | None:
             return product_id(candidate)
         except CatalogError:
             continue
+    return None
+
+
+def product_image_url(item: dict[str, Any]) -> str | None:
+    for field in ("primary_image", "images"):
+        images = item.get(field)
+        candidates = images if isinstance(images, list) else [images]
+        for url in candidates:
+            if not isinstance(url, str) or len(url) > 2048 or re.search(r"[\\\s\x00-\x1f\x7f]", url):
+                continue
+            try:
+                parts = urlsplit(url)
+            except ValueError:
+                continue
+            if parts.scheme != "https" or not re.fullmatch(r"(?:ir-\d+|cdn\d*)\.ozone\.ru", parts.netloc):
+                continue
+            # Ozon CDN serves small thumbnails from a size segment before the filename.
+            if re.fullmatch(r"/s3/multimedia-[a-z0-9-]+/[^/]+\.(?:jpg|jpeg|png|webp)", parts.path, re.I):
+                folder, filename = parts.path.rsplit("/", 1)
+                return urlunsplit(parts._replace(path=f"{folder}/wc100/{filename}"))
+            return url
     return None
 
 
@@ -328,6 +352,7 @@ def fetch_catalog(client_id: str, api_key: str) -> list[Product]:
                         category_name=category_names.get((item.get("description_category_id"), item.get("type_id"))),
                         stock_total=stock_total,
                         sku=product_sku(item),
+                        image_url=product_image_url(item),
                         is_discounted=product.is_discounted if product.is_discounted is not None else (
                             markdown if isinstance(markdown, bool) else None
                         ),

@@ -254,22 +254,29 @@
                                     </div>
                                 </td>
                                 <th scope="row" class="pinned-product">
-                                    {{ name }}
-                                    {% if item.is_discounted %}<span class="markdown-label">Уценка FBS</span>{% endif %}
-                                    <div class="product-links">
-                                        {% if item.site_url %}
-                                            {% call product_link(item.site_url, 'На сайт', name) %}
-                                                <span class="product-link-icon product-link-site" aria-hidden="true"></span>
-                                            {% endcall %}
-                                        {% endif %}
-                                        {% if item.sku %}
-                                            {% call product_link('https://www.ozon.ru/product/' ~ item.sku ~ '/', 'Карточка Ozon', name) %}
-                                                <span class="product-link-icon product-link-card" aria-hidden="true"></span>
-                                            {% endcall %}
-                                        {% endif %}
-                                        {% call product_link('https://seller.ozon.ru/app/prices/manager/' ~ item.product_id ~ '/prices', 'Изменить цену в Ozon Seller', name) %}
-                                            <span class="product-link-edit" aria-hidden="true">✎</span>
-                                        {% endcall %}
+                                    <div class="product-identity">
+                                        <span class="product-thumb" aria-hidden="true">
+                                            {% if item.image_url %}<img src="{{ item.image_url }}" alt="" width="44" height="44" loading="lazy" decoding="async" referrerpolicy="no-referrer">{% endif %}
+                                        </span>
+                                        <div>
+                                            {{ name }}
+                                            {% if item.is_discounted %}<span class="markdown-label">Уценка FBS</span>{% endif %}
+                                            <div class="product-links">
+                                                {% if item.site_url %}
+                                                    {% call product_link(item.site_url, 'На сайт', name) %}
+                                                        <span class="product-link-icon product-link-site" aria-hidden="true"></span>
+                                                    {% endcall %}
+                                                {% endif %}
+                                                {% if item.sku %}
+                                                    {% call product_link('https://www.ozon.ru/product/' ~ item.sku ~ '/', 'Карточка Ozon', name) %}
+                                                        <span class="product-link-icon product-link-card" aria-hidden="true"></span>
+                                                    {% endcall %}
+                                                {% endif %}
+                                                {% call product_link('https://seller.ozon.ru/app/prices/manager/' ~ item.product_id ~ '/prices', 'Изменить цену в Ozon Seller', name) %}
+                                                    <span class="product-link-edit" aria-hidden="true">✎</span>
+                                                {% endcall %}
+                                            </div>
+                                        </div>
                                     </div>
                                 </th>
                                 <td class="stock-cell">{{ item.stock_total if item.stock_total is not none else '—' }}</td>

@@ -63,7 +63,7 @@ catalog_sync = Lock()
 price_draft_rows = TypeAdapter(list[tuple[int, bool, str, str, str, str]])
 page_headers = {
     "Cache-Control": "no-store",
-    "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src https://*.ozone.ru; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     "X-Content-Type-Options": "nosniff",
 }
 
@@ -310,7 +310,7 @@ def render_products(
             "product_id": identifier, "name": change["name"], "offer_id": change["offer_id"], "currency": change["currency"],
             "price": change["previous_price"], "min_price": change.get("previous_min_price"), "old_price": None,
             "category_name": None, "brand": None, "stock_total": None,
-            "sale_costs": None, "sku": None, "site_url": None,
+            "sale_costs": None, "sku": None, "site_url": None, "image_url": None,
         } for identifier, change in batch_changes.items()]
     editable_ids = {row["product_id"] for row in rows if not row["archived"] and row["currency"]
                     and row["price"] is not None and row["is_discounted"] is not None} if not batch else set()

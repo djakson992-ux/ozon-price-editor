@@ -299,6 +299,40 @@ label { display: block; margin-bottom: 4px; font-weight: 650; }
     box-shadow: 1px 0 #dce3ef;
 }
 .pricing-grid thead :is(.pinned-code, .pinned-product) { z-index: 5; }
+.product-identity {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: start;
+    gap: 9px;
+}
+.product-thumb {
+    position: relative;
+    display: grid;
+    width: 46px;
+    height: 46px;
+    place-items: center;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--surface);
+}
+.product-thumb::before {
+    position: absolute;
+    width: 15px;
+    height: 12px;
+    border: 1px solid #bac7dd;
+    border-radius: 2px;
+    background: linear-gradient(135deg, transparent 50%, #dce3ef 51%);
+    content: "";
+}
+.product-thumb img {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: var(--surface);
+}
+.product-thumb img[hidden] { display: none; }
 .product-links {
     display: flex;
     gap: 3px;
@@ -499,4 +533,6 @@ label { display: block; margin-bottom: 4px; font-weight: 650; }
         max-height: max(275px, 58dvh);
     }
     .catalog-footer, .bulk-discount { padding-inline: 8px; }
+    .product-identity { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+    .product-thumb { width: 38px; height: 38px; }
 }

@@ -89,6 +89,7 @@ class SettingsStore:
                 ("stock_total", "INTEGER"),
                 ("sale_costs", "TEXT"),
                 ("sku", "INTEGER"),
+                ("image_url", "TEXT"),
             ):
                 if name not in product_columns:
                     connection.execute(f"ALTER TABLE ozon_products ADD COLUMN {name} {definition}")
@@ -117,14 +118,14 @@ class SettingsStore:
                 )
             """)
             catalog_columns = {row["name"] for row in connection.execute("PRAGMA table_info(ozon_catalog)")}
-            if catalog_columns and not {"sale_costs", "sku", "site_url"}.issubset(catalog_columns):
+            if catalog_columns and not {"sale_costs", "sku", "site_url", "image_url"}.issubset(catalog_columns):
                 connection.execute("DROP VIEW ozon_catalog")
             connection.execute("""
                 CREATE VIEW IF NOT EXISTS ozon_catalog AS
                 SELECT p.client_id, p.product_id, p.offer_id, p.archived, p.name, p.price, p.promotion_price,
                     p.currency, p.is_discounted, p.status_name, p.status_description, p.status_flags,
                     f.old_price, p.min_price, p.category_name, p.brand, p.stock_total, p.sale_costs,
-                    p.sku, links.product_url AS site_url
+                    p.sku, links.product_url AS site_url, p.image_url
                 FROM ozon_products p LEFT JOIN price_feed_offers f
                     ON f.offer_id = p.offer_id AND (f.currency IS NULL OR f.currency = p.currency)
                 LEFT JOIN price_feed_links links ON links.offer_id = p.offer_id
@@ -286,7 +287,7 @@ class SettingsStore:
             rows = connection.execute(f"""
                 SELECT product_id, offer_id, archived, name, price, promotion_price, currency,
                     is_discounted, status_name, status_description, old_price, min_price, category_name, brand, stock_total, sale_costs,
-                    sku, site_url
+                    sku, site_url, image_url
                 FROM ozon_catalog WHERE {where}
                 ORDER BY {ordering} LIMIT ? OFFSET ?
             """, (*parameters, *order_parameters, page_size or -1, (page - 1) * (page_size or 0))).fetchall()
@@ -337,13 +338,13 @@ class SettingsStore:
             connection.executemany("""
                 INSERT INTO ozon_products (client_id, product_id, offer_id, archived, name, price, promotion_price,
                     currency, is_discounted, status_name, status_description, status_flags, min_price,
-                    category_name, brand, stock_total, sale_costs, sku)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    category_name, brand, stock_total, sale_costs, sku, image_url)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 (client_id, item.product_id, item.offer_id, item.archived, item.name, item.price, item.promotion_price,
                  item.currency, item.is_discounted, item.status_name, item.status_description, item.status_flags,
                  item.min_price, item.category_name, item.brand, item.stock_total,
-                 json.dumps(item.sale_costs) if item.sale_costs is not None else None, item.sku)
+                 json.dumps(item.sale_costs) if item.sale_costs is not None else None, item.sku, item.image_url)
                 for item in products
             ))
             connection.execute("""
