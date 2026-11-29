@@ -509,6 +509,7 @@ button.product-thumb:is(:hover, :focus-visible, [aria-expanded="true"]) { border
 }
 .price-stack > div > span { color: var(--muted); font-size: .72rem; white-space: nowrap; }
 .price-stack strong { white-space: nowrap; font-size: .79rem; font-variant-numeric: tabular-nums; }
+.price-stack .changed-price { color: var(--blue); background: #e2e9ff; border-radius: 4px; padding-inline: 3px; }
 .price-stack .price-input, .edit-discount .percent-input {
     width: 74px;
     min-height: 25px;

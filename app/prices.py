@@ -29,6 +29,7 @@ class PriceChange:
 class PriceResult:
     status: str
     notes: tuple[str, ...] = ()
+    accepted_price: str | None = None
 
 
 def item_notes(value: object) -> tuple[str, ...]:

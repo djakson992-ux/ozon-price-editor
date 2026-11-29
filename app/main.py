@@ -91,6 +91,7 @@ def format_price(value: str | None, currency: str | None) -> str:
 
 
 templates.env.filters["price"] = format_price
+templates.env.tests["same_amount"] = same_amount
 templates.env.filters["discount_to"] = discount_to
 
 
@@ -290,6 +291,29 @@ def save_feed_markup(request: Request, markup: Annotated[str, Form(max_length=20
     return RedirectResponse("/settings#price-feed", status_code=303)
 
 
+def prices_after_submission(change: dict, result: dict) -> tuple[str | None, str | None]:
+    if change.get("discount_percent") is not None:
+        return None, None
+    accepted = result.get("accepted_price")
+    if accepted:
+        return accepted, accepted
+    if result.get("status") in {"updated", "already", "partial"}:
+        return (
+            change.get("new_price") or change["previous_price"],
+            change.get("new_min_price") or change.get("previous_min_price"),
+        )
+    # Older promotion results recorded price acceptance in their leading note.
+    if change.get("promotion") and change.get("new_price"):
+        amount = change["new_price"]
+        first_note = next(iter(result.get("notes") or ()), "")
+        if first_note in {
+            f"Предельная цена и ограничение в Ozon — {format_price(amount, change['currency'])}.",
+            f"Ozon принял обе цены ({amount}). Итог по акции уточняется.",
+        }:
+            return amount, amount
+    return None, None
+
+
 def render_products(
     request: Request, page: int = 1, *, error: str | None = None,
     status_code: int = 200, entered: dict[int, dict[str, str]] | None = None,
@@ -304,6 +328,8 @@ def render_products(
     )
     brands, categories, states = store.catalog_filter_options(account, status == "ARCHIVED") if account and not batch else ([], [], [])
     batch_changes = {item["product_id"]: item for item in json.loads(batch["changes"])} if batch else {}
+    batch_results = json.loads(batch["results"]) if batch and batch["results"] else {}
+    submitted_result = bool(batch and batch["submitted_at"])
     if batch and account:
         products = store.get_products(account, list(batch_changes))
         rows = [products.get(identifier) or {
@@ -398,7 +424,12 @@ def render_products(
             "batch": batch,
             "history_page": history_page,
             "batch_changes": batch_changes,
-            "batch_results": json.loads(batch["results"]) if batch and batch["results"] else {},
+            "batch_results": batch_results,
+            "submitted_result": submitted_result,
+            "after_prices": {
+                identifier: prices_after_submission(change, batch_results.get(str(identifier), {}))
+                for identifier, change in batch_changes.items()
+            } if submitted_result else {},
             "obsolete": bool(batch and batch["state"] == "draft" and outdated_price_batch(list(batch_changes.values()))),
         },
         status_code=status_code,
@@ -545,7 +576,8 @@ def review_prices(
         if item["is_discounted"]:
             if minimum or percent or choice != "price" or not re.fullmatch(r"[0-9]{1,3}", raw) or int(raw) > 100:
                 return render_products(request, page, error=f"Товар {label}. Введите целый процент скидки от 0 до 100.", status_code=422, entered=entered, **scope)
-            changes.append(PriceChange(identifier, item["offer_id"], name, item["currency"], item["price"], None, int(raw)))
+            changes.append(PriceChange(identifier, item["offer_id"], name, item["currency"], item["price"], None, int(raw),
+                                       previous_min_price=item["min_price"]))
             continue
         try:
             if choice not in {"price", "leave_all"}:
@@ -703,7 +735,7 @@ def send_table_promotion(store: SettingsStore, batch_id: str, client_id: str, ap
         result = apply_leave_all(client, change, record)
     if accepted and result.status != "updated":
         note = f"Предельная цена и ограничение в Ozon — {format_price(accepted, change.currency)}."
-        return PriceResult(result.status, (note, *result.notes))
+        return PriceResult(result.status, (note, *result.notes), accepted_price=accepted)
     return result
 
 

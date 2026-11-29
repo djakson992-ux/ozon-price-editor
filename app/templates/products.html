@@ -183,7 +183,10 @@
             <div class="table-scroll" tabindex="0" role="region" aria-label="Таблица товаров и цен">
                 <table class="pricing-grid{% if view.compare_payouts %} compare-payouts{% endif %}">
                     <colgroup>
-                        {% for key, label in columns %}<col class="col-{{ key }}">{% endfor %}
+                        {% for key, label in columns %}
+                            {% if not submitted_result or key != 'new' %}<col class="col-{{ key }}">{% endif %}
+                            {% if submitted_result and key == 'current' %}<col class="col-new">{% endif %}
+                        {% endfor %}
                     </colgroup>
                     <thead>
                         <tr>
@@ -205,8 +208,9 @@
                                 {% endif %}
                                 {% if key == 'old_price' %}<th scope="col" class="rrp-cell">РРЦ цена</th>{% endif %}
                                 <th scope="col"{% if key == 'name' %} class="pinned-product"{% endif %}{% if not batch and view.sort == key %} aria-sort="{{ 'ascending' if view.direction == 'asc' else 'descending' }}"{% endif %}>
-                                    <div class="column-title">{{ label }}{% if not batch %}{{ filters.sort_button(key, 'Зачёркнутая цена' if key == 'old_price' else label, key == 'old_price') }}{% endif %}</div>
+                                    <div class="column-title">{{ 'До отправки' if submitted_result and key == 'old_price' else label }}{% if not batch %}{{ filters.sort_button(key, 'Зачёркнутая цена' if key == 'old_price' else label, key == 'old_price') }}{% endif %}</div>
                                 </th>
+                                {% if submitted_result and key == 'old_price' %}<th scope="col">После отправки</th>{% endif %}
                             {% endfor %}
                             <th scope="col" title="Оценка по тарифам Ozon до учёта софинансирования">Затраты</th>
                             <th scope="col" class="payout-cell" title="Оценка после комиссии, эквайринга и доступной логистики Ozon">К выплате</th>
@@ -214,7 +218,7 @@
                                 {% if not batch and view.sort == 'payout_rrp' %} aria-sort="{{ 'ascending' if view.direction == 'asc' else 'descending' }}"{% endif %}>
                                 <div class="column-title"><span>К перечислению<br>от РРЦ, %</span>{% if not batch %}{{ filters.sort_button('payout_rrp', 'К перечислению от РРЦ', true) }}{% endif %}</div>
                             </th>
-                            <th scope="col">Новые цены</th>
+                            {% if not submitted_result %}<th scope="col">Новые цены</th>{% endif %}
                             <th scope="col">Скидка, %</th>
                             <th scope="col"{% if not batch and view.sort == 'discount' %} aria-sort="{{ 'ascending' if view.direction == 'asc' else 'descending' }}"{% endif %}>
                                 <div class="column-title"><span>Итоговая скидка</span>{% if not batch %}{{ filters.sort_button('discount', 'Итоговая скидка', true) }}{% endif %}</div>
@@ -333,10 +337,27 @@
                                 </td>
                                 <td class="rrp-cell">{{ rrp | price(item.currency) }}</td>
                                 <td class="price-stack current-prices">
+                                    {% if submitted_result %}
+                                        <div><span>Предельная</span><strong>{{ change.previous_price | price(change.currency) }}</strong></div>
+                                        <div><span>Ограничение</span><strong>{{ change.get('previous_min_price') | price(change.currency) }}</strong></div>
+                                    {% else %}
                                     <div><span>Предельная</span><strong>{{ item.price | price(item.currency) }}</strong></div>
                                     <div><span title="Ограничение для акций и стратегий">Ограничение</span><strong>{{ min_value | price(item.currency) }}</strong></div>
                                     <div><span title="Зачёркнутая цена из XML-фида">Зачёркнутая</span><strong{% if not old_value %} title="Для артикула нет подходящей цены в XML-фиде"{% endif %}>{{ old_value | price(item.currency) }}</strong></div>
+                                    {% endif %}
                                 </td>
+                                {% if submitted_result %}
+                                    {% set after_price, after_minimum = after_prices[item.product_id] %}
+                                    <td class="price-stack row-editor">
+                                        <div><span>Предельная</span><strong{% if after_price and after_price is not same_amount(change.previous_price) %} class="changed-price"{% endif %}>{{ after_price | price(change.currency) }}</strong></div>
+                                        <div><span>Ограничение</span><strong{% if after_minimum and after_minimum is not same_amount(change.get('previous_min_price')) %} class="changed-price"{% endif %}>{{ after_minimum | price(change.currency) }}</strong></div>
+                                        {% if result %}
+                                            <span class="status {{ 'ok' if result.status in ('updated', 'already') else 'warning' }}">{{ {'updated': 'Подтверждено Ozon', 'already': 'Уже установлено', 'partial': 'Цены выставлены, выход частичный', 'rejected': 'Отклонено', 'skipped': 'Пропущено', 'unknown': 'Исход неизвестен'}.get(result.status, result.status) }}</span>
+                                            {% for note in result.notes %}<small>{{ note }}</small>{% endfor %}
+                                        {% elif batch.state == 'interrupted' %}<small>Исход неизвестен</small>
+                                        {% elif batch.state == 'sending' %}<small>Ожидаем результат</small>{% endif %}
+                                    </td>
+                                {% endif %}
                                 <td class="product-costs">
                                     {% if costs and costs.primary %}
                                         <button type="button" class="cost-toggle" aria-expanded="false" aria-controls="costs-{{ item.product_id }}"
@@ -369,7 +390,7 @@
                                         <output class="payout-rrp-value" data-cost-value="payout_rrp" data-cost-scheme="{{ payout_scheme.name }}">≈ {{ rates[0] | cost_range(rates[1], '%') }}</output>
                                     {% else %}—{% endif %}
                                 </td>
-                                <td class="price-stack row-editor">
+                                {% if not submitted_result %}<td class="price-stack row-editor">
                                     {% if can_edit %}
                                         <input type="hidden" name="product_ids" value="{{ item.product_id }}" form="price-review">
                                         <input type="hidden" name="discount_modes" value="{{ 'true' if item.is_discounted else 'false' }}" form="price-review">
@@ -392,11 +413,7 @@
                                         {% endif %}
                                     </div>
                                     <div><span>Зачёркнутая</span><strong>{{ old_value | price(item.currency) }}</strong></div>
-                                    {% if result %}
-                                        <span class="status {{ 'ok' if result.status in ('updated', 'already') else 'warning' }}">{{ {'updated': 'Подтверждено Ozon', 'already': 'Уже установлено', 'partial': 'Цены выставлены, выход частичный', 'rejected': 'Отклонено', 'skipped': 'Пропущено', 'unknown': 'Исход неизвестен'}.get(result.status, result.status) }}</span>
-                                        {% for note in result.notes %}<small>{{ note }}</small>{% endfor %}
-                                    {% elif batch and batch.state == 'interrupted' %}<small>Исход неизвестен</small>{% endif %}
-                                </td>
+                                </td>{% endif %}
                                 <td class="edit-discount">
                                     {% if can_discount %}
                                         <input class="percent-input" name="percentages" inputmode="decimal" maxlength="8" form="price-review"

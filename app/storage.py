@@ -432,7 +432,7 @@ class SettingsStore:
             """, (json.dumps(asdict(PriceResult("unknown", ("Приложение прервало отправку. Обновите каталог и проверьте участие в Ozon.",))), ensure_ascii=False),))
 
     def record_batch_prices(self, batch_id: str, client_id: str, product_id: int, amount: str) -> None:
-        interim = PriceResult("unknown", (f"Ozon принял обе цены ({amount}). Итог по акции уточняется.",))
+        interim = PriceResult("unknown", (f"Ozon принял обе цены ({amount}). Итог по акции уточняется.",), accepted_price=amount)
         with closing(self.connect()) as connection, connection:
             connection.execute("""
                 UPDATE ozon_price_batches SET results = json_set(COALESCE(results, '{}'), ?, json(?))
