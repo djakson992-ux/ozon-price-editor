@@ -450,7 +450,6 @@
                 </table>
             </div>
             {% if not batch %}<div class="catalog-footer">
-                <span>{% if rows %}{{ (page - 1) * page_size + 1 }}–{{ (page - 1) * page_size + rows | length }} из {{ count }}{% else %}0 товаров{% endif %}</span>
                 <label class="catalog-page-size">На странице
                     <select id="catalog-page-size">
                         {% for size in page_sizes %}
@@ -458,6 +457,7 @@
                         {% endfor %}
                     </select>
                 </label>
+                <span>{% if rows %}{{ (page - 1) * page_size + 1 }}–{{ (page - 1) * page_size + rows | length }} из {{ count }}{% else %}0 товаров{% endif %}</span>
                 {% if pages > 1 %}
                     <nav class="pagination" aria-label="Страницы товаров">
                         {% if page > 1 %}<a href="{{ catalog_url(page - 1, status, only_discounted, q, view_query) }}">Назад</a>{% endif %}
