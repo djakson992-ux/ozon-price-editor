@@ -101,7 +101,7 @@
         <section class="catalog" aria-label="Каталог Ozon" data-account="{{ account or '' }}" data-page="{{ page }}" data-selectable-count="{{ selectable_count }}">
             {% if not batch %}
                 <div class="catalog-filter-bar">
-                <form action="/products" method="get" id="catalog-filter" aria-label="Фильтры таблицы">
+                <form action="/products" method="get" id="catalog-filter" aria-label="Фильтры таблицы" data-view-query="{{ view_query }}">
                     <input type="hidden" name="status" value="{{ status }}">
                     <input type="hidden" name="only_discounted" value="{{ 'true' if only_discounted else 'false' }}">
                     {% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}

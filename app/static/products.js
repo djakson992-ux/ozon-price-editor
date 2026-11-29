@@ -23,6 +23,27 @@ function placeTablePopover(panel, trigger) {
 
 const filterForm = document.querySelector("#catalog-filter");
 if (filterForm) {
+    const account = filterForm.closest(".catalog").dataset.account;
+    if (account && !location.hash) {
+        const key = `ozon-price-editor:catalog-view:${account}`;
+        try {
+            const saved = localStorage.getItem(key);
+            if (!location.search && saved) {
+                const destination = new URL(filterForm.action);
+                destination.search = saved;
+                location.replace(destination.href);
+            } else {
+                const view = new URLSearchParams(filterForm.dataset.viewQuery);
+                view.delete("page_size");
+                if (filterForm.elements.status.value !== "ALL") view.set("status", filterForm.elements.status.value);
+                if (filterForm.elements.only_discounted.value === "true") view.set("only_discounted", "true");
+                if (filterForm.elements.q?.value) view.set("q", filterForm.elements.q.value);
+                localStorage.setItem(key, view.toString());
+            }
+        } catch {
+            // Explicit catalog URLs still work when browser storage is unavailable.
+        }
+    }
     for (const button of document.querySelectorAll(".column-sort")) {
         button.addEventListener("click", () => {
             filterForm.elements.sort.value = button.dataset.sort;
