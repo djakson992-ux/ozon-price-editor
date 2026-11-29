@@ -12,29 +12,19 @@ cd ozon-price-editor
 docker compose up -d --build --wait
 ```
 
-Репозиторий приватный. При первом клонировании войдите в GitHub под аккаунтом с доступом. Откройте [настройки приложения](http://127.0.0.1:8000/settings), введите Client ID и ключ из Ozon Seller и укажите адрес своего XML-фида. Затем откройте «Товары» и нажмите «Загрузить из Ozon».
+Откройте [настройки приложения](http://127.0.0.1:8000/settings), введите Client ID и ключ из Ozon Seller и укажите адрес своего XML-фида. Затем откройте «Товары» и нажмите «Загрузить из Ozon».
 
 ## Запуск на Linux VPS
 
 Установите Git, [Docker Engine](https://docs.docker.com/engine/install/) версии 28 или новее и [плагин Docker Compose](https://docs.docker.com/compose/install/linux/). Команды ниже рассчитаны на пользователя, у которого работает `docker compose version`.
 
-Для доступа к приватному репозиторию создайте на сервере отдельный SSH-ключ.
-
 ```bash
-ssh-keygen -t ed25519 -f ~/.ssh/ozon-editor-deploy -C ozon-editor-vps
-cat ~/.ssh/ozon-editor-deploy.pub
-```
-
-Добавьте публичный ключ в GitHub через **Settings → Deploy keys → Add deploy key** с доступом только на чтение. [Документация GitHub](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys)
-
-```bash
-GIT_SSH_COMMAND='ssh -i ~/.ssh/ozon-editor-deploy -o IdentitiesOnly=yes' git clone git@github.com:djakson992-ux/ozon-price-editor.git
+git clone https://github.com/djakson992-ux/ozon-price-editor.git
 cd ozon-price-editor
-git config core.sshCommand 'ssh -i ~/.ssh/ozon-editor-deploy -o IdentitiesOnly=yes'
 docker compose up -d --build --wait
 ```
 
-Приложение слушает только `127.0.0.1` на сервере. Для доступа с компьютера откройте SSH-туннель, подставив пользователя и адрес VPS.
+Для клонирования достаточно HTTPS-адреса выше. Приложение слушает только `127.0.0.1` на сервере. Для доступа с компьютера откройте SSH-туннель, подставив пользователя и адрес VPS. Используйте обычные реквизиты SSH-доступа к серверу.
 
 ```powershell
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8001:127.0.0.1:8000 user@VPS_HOST
