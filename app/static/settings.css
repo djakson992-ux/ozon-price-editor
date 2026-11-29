@@ -202,6 +202,14 @@ label { display: block; margin-bottom: 4px; font-weight: 650; }
 #catalog-filter { min-width: 0; overflow-wrap: anywhere; }
 .catalog-filter-bar strong { color: var(--ink); font-variant-numeric: tabular-nums; }
 .catalog-tool-actions { gap: 6px; }
+.catalog-tool-actions .edit-columns {
+    display: grid;
+    width: 34px;
+    min-height: 34px;
+    place-items: center;
+    padding: 0;
+    font: 18px/1 "Segoe UI Symbol", sans-serif;
+}
 .filter-count { color: var(--blue); font-weight: 650; }
 .filter-error { margin: 0 12px 9px; }
 .bulk-discount {
@@ -278,6 +286,7 @@ label { display: block; margin-bottom: 4px; font-weight: 650; }
 .pricing-grid .col-action { width: clamp(125px, calc(7.5vw - 10px), 168px); }
 .pricing-grid .col-stock { width: 91px; }
 .pricing-grid th, .pricing-grid td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.pricing-grid :is(col, th, td)[hidden] { display: none; }
 .pricing-grid thead { position: sticky; top: 0; z-index: 4; color: #334663; }
 .pricing-grid thead th, .pricing-grid thead td { background: #f1f4fa; }
 .pricing-grid thead th { padding-block: 8px; vertical-align: middle; font-size: .81rem; line-height: 1.26; }
@@ -454,6 +463,9 @@ button.product-thumb:is(:hover, :focus-visible, [aria-expanded="true"]) { border
 .filter-status-options input { width: 15px; height: 15px; vertical-align: middle; }
 .filter-panel-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 11px; }
 .filter-panel-actions button { min-height: 30px; padding: 4px 9px; font-size: .78rem; }
+.catalog-column-options { max-height: min(48dvh, 420px); overflow-y: auto; }
+.catalog-column-options label { display: flex; align-items: center; min-height: 27px; gap: 7px; margin: 0; }
+.catalog-column-options input { margin: 0; }
 .pricing-grid .filter-empty { padding: 20px 12px; color: var(--muted); }
 
 .pricing-grid tbody .current-prices { background: var(--prices); }

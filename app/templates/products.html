@@ -91,6 +91,13 @@
                 <input type="hidden" name="view_query" value="{{ view_query }}">
             </form>
         {% endif %}
+        {% set columns = [
+            ('code', 'Артикул и ID'), ('product', 'Товар'), ('stock', 'Остаток'), ('category', 'Категория Ozon'),
+            ('brand', 'Бренд'), ('status', 'Статус'), ('rrp', 'РРЦ цена'), ('current', 'Текущие цены'),
+            ('costs', 'Затраты'), ('payout', 'К выплате'), ('payout-rrp', 'К перечислению от РРЦ'),
+            ('new', 'Новые цены'), ('percent', 'Скидка, %'), ('effective', 'Итоговая скидка'),
+            ('boost', 'Бустинг'), ('action', 'Акции')
+        ] %}
         <section class="catalog" aria-label="Каталог Ozon" data-account="{{ account or '' }}" data-page="{{ page }}" data-selectable-count="{{ selectable_count }}">
             {% if not batch %}
                 <div class="catalog-filter-bar">
@@ -109,6 +116,19 @@
                     {% endif %}
                 </form>
                 <div class="catalog-tool-actions">
+                    <button class="secondary edit-columns" type="button" popovertarget="catalog-columns" aria-label="Настроить колонки" title="Настроить колонки"><span aria-hidden="true">✎</span></button>
+                    <div popover id="catalog-columns" class="filter-panel catalog-columns" aria-labelledby="catalog-columns-title">
+                        <strong id="catalog-columns-title">Колонки таблицы</strong>
+                        <div class="catalog-column-options">
+                            {% for key, label in columns %}
+                                <label><input type="checkbox" value="{{ key }}" checked{% if key in ('code', 'product') %} disabled{% endif %}> {{ label }}</label>
+                            {% endfor %}
+                        </div>
+                        <div class="filter-panel-actions">
+                            <button type="button" class="secondary reset-columns">Показать все</button>
+                            <button type="button" popovertarget="catalog-columns" popovertargetaction="hide">Готово</button>
+                        </div>
+                    </div>
                     <button class="secondary" type="submit" form="catalog-filter">Применить фильтры</button>
                     {% if editable_ids %}<button type="submit" form="price-review">Проверить изменения</button>{% endif %}
                 </div>
@@ -143,9 +163,7 @@
             <div class="table-scroll" tabindex="0" role="region" aria-label="Таблица товаров и цен">
                 <table class="pricing-grid{% if view.compare_payouts %} compare-payouts{% endif %}">
                     <colgroup>
-                        <col class="col-code"><col class="col-product"><col class="col-stock"><col class="col-category"><col class="col-brand"><col class="col-status">
-                        <col class="col-rrp"><col class="col-current"><col class="col-costs"><col class="col-payout"><col class="col-payout-rrp"><col class="col-new"><col class="col-percent">
-                        <col class="col-effective"><col class="col-boost"><col class="col-action">
+                        {% for key, label in columns %}<col class="col-{{ key }}">{% endfor %}
                     </colgroup>
                     <thead>
                         <tr>

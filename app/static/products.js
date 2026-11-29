@@ -12,6 +12,15 @@ for (const form of document.querySelectorAll("form[data-pending]")) {
     });
 }
 
+function placeTablePopover(panel, trigger) {
+    const anchor = trigger.getBoundingClientRect();
+    const left = Math.min(anchor.left, document.documentElement.clientWidth - panel.offsetWidth - 8);
+    const below = anchor.bottom + 6;
+    const top = below + panel.offsetHeight <= window.innerHeight ? below : anchor.top - panel.offsetHeight - 6;
+    panel.style.left = `${Math.max(8, left)}px`;
+    panel.style.top = `${Math.max(8, top)}px`;
+}
+
 const filterForm = document.querySelector("#catalog-filter");
 if (filterForm) {
     for (const button of document.querySelectorAll(".column-sort")) {
@@ -31,12 +40,7 @@ if (filterForm) {
         }
         panel.addEventListener("toggle", event => {
             if (event.newState !== "open") return;
-            const anchor = trigger.getBoundingClientRect();
-            const left = Math.min(anchor.left, document.documentElement.clientWidth - panel.offsetWidth - 8);
-            const below = anchor.bottom + 6;
-            const top = below + panel.offsetHeight <= window.innerHeight ? below : anchor.top - panel.offsetHeight - 6;
-            panel.style.left = `${Math.max(8, left)}px`;
-            panel.style.top = `${Math.max(8, top)}px`;
+            placeTablePopover(panel, trigger);
             panel.querySelector("input, select, button")?.focus();
         });
         panel.querySelector("[data-clear-filter]").addEventListener("click", () => {
@@ -60,6 +64,56 @@ if (filterForm) {
 }
 
 const gridRegion = document.querySelector(".table-scroll");
+const columnPanel = document.querySelector("#catalog-columns");
+if (gridRegion && columnPanel) {
+    const key = "ozon-price-editor:hidden-columns";
+    const table = gridRegion.querySelector(".pricing-grid");
+    const columns = [...table.querySelectorAll("colgroup > col")];
+    const rows = table.querySelectorAll("thead > tr, tbody > .pricing-row");
+    const spanningCells = table.querySelectorAll("tbody > tr > td[colspan]");
+    const choices = [...columnPanel.querySelectorAll('input[type="checkbox"]:not(:disabled)')];
+
+    function applyColumns() {
+        for (const choice of choices) {
+            const index = columns.findIndex(col => col.classList.contains(`col-${choice.value}`));
+            if (columns[index].hidden === !choice.checked) continue;
+            columns[index].hidden = !choice.checked;
+            for (const row of rows) row.cells[index].hidden = !choice.checked;
+        }
+        const visible = columns.filter(col => !col.hidden).length;
+        for (const cell of spanningCells) cell.colSpan = visible;
+    }
+
+    function saveColumns() {
+        applyColumns();
+        try {
+            localStorage.setItem(key, JSON.stringify(choices.filter(choice => !choice.checked).map(choice => choice.value)));
+        } catch {
+            // Keep the current layout if the browser has disabled storage.
+        }
+    }
+
+    try {
+        const saved = JSON.parse(localStorage.getItem(key));
+        if (Array.isArray(saved)) {
+            for (const choice of choices) choice.checked = !saved.includes(choice.value);
+            applyColumns();
+        }
+    } catch {
+        // Use the default layout if saved settings are unavailable.
+    }
+    columnPanel.addEventListener("change", saveColumns);
+    columnPanel.querySelector(".reset-columns").addEventListener("click", () => {
+        for (const choice of choices) choice.checked = true;
+        saveColumns();
+    });
+    columnPanel.addEventListener("toggle", event => {
+        if (event.newState !== "open") return;
+        placeTablePopover(columnPanel, document.querySelector(".edit-columns"));
+        choices[0]?.focus({preventScroll: true});
+    });
+}
+
 const photoPreview = document.querySelector("#product-photo-preview");
 if (gridRegion && photoPreview) {
     const image = photoPreview.querySelector("img");
