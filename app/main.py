@@ -430,8 +430,11 @@ def products(
                     "min": item.get("new_min_price") or "" if item["new_price"] is None else "",
                     "choice": "leave_all" if item.get("promotion") else "price",
                 }
+    view = CatalogFilters.parse(
+        request.query_params, default_page_size=request.cookies.get("ozon_editor_page_size", "50"),
+    )
     return render_products(request, page, status=status, only_discounted=only_discounted, q=q.strip(),
-                           entered=entered, view=CatalogFilters.parse(request.query_params))
+                           entered=entered, view=view)
 
 
 @app.post("/products/sync", response_class=HTMLResponse, response_model=None, dependencies=[Depends(require_same_origin)])

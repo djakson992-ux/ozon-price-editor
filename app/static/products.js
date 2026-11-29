@@ -335,7 +335,7 @@ if (catalog) {
         }
         if (schemeDraft.focusScheme) schemeSelector.focus({ preventScroll: true });
     }
-    navigateCatalog = (destination, {selectFiltered = false, focusScheme = false, page = "1"} = {}) => {
+    navigateCatalog = (destination, {selectFiltered = false, focusScheme = false, page = "1", rememberPageSize = false} = {}) => {
         for (const [id, readDraft] of rowEditors) {
             const draft = readDraft();
             if (draft.checked || draft.price || draft.minimum || draft.percent || draft.choice === "leave_all") comparisonRows.set(id, draft);
@@ -359,6 +359,9 @@ if (catalog) {
                 return false;
             }
         }
+        if (rememberPageSize) {
+            document.cookie = `ozon_editor_page_size=${pageSize.value}; Path=/; Max-Age=31536000; SameSite=Lax`;
+        }
         location.assign(destination.href);
         return true;
     };
@@ -376,7 +379,7 @@ if (catalog) {
         const destination = new URL(location.href);
         destination.searchParams.set("page_size", pageSize.value);
         destination.searchParams.delete("page");
-        if (!navigateCatalog(destination)) pageSize.value = previousSize;
+        if (!navigateCatalog(destination, {rememberPageSize: true})) pageSize.value = previousSize;
     });
     for (const link of catalog.querySelectorAll(".pagination a")) {
         link.addEventListener("click", event => {

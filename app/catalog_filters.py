@@ -58,9 +58,9 @@ class CatalogFilters:
     errors: list[str] = field(default_factory=list)
 
     @classmethod
-    def parse(cls, params: QueryParams) -> "CatalogFilters":
+    def parse(cls, params: QueryParams, *, default_page_size: str = "50") -> "CatalogFilters":
         filters = cls()
-        page_size = params.get("page_size", "")
+        page_size = params.get("page_size", default_page_size)
         if page_size in CATALOG_PAGE_SIZES:
             filters.page_size = page_size
         payout_scheme = params.get("payout_scheme", "")
@@ -102,8 +102,7 @@ class CatalogFilters:
             items.extend((("sort", self.sort), ("dir", self.direction)))
         if self.payout_scheme:
             items.append(("payout_scheme", self.payout_scheme))
-        if self.page_size != "50":
-            items.append(("page_size", self.page_size))
+        items.append(("page_size", self.page_size))
         return urlencode(items)
 
     @property
