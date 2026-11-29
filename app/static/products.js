@@ -60,9 +60,92 @@ if (filterForm) {
 }
 
 const gridRegion = document.querySelector(".table-scroll");
-gridRegion?.addEventListener("error", event => {
-    if (event.target.matches?.(".product-thumb img")) event.target.hidden = true;
-}, true);
+const photoPreview = document.querySelector("#product-photo-preview");
+if (gridRegion && photoPreview) {
+    const image = photoPreview.querySelector("img");
+    let activeThumb = null;
+    let closeTimer;
+
+    function closePhoto() {
+        clearTimeout(closeTimer);
+        if (!activeThumb) return;
+        activeThumb.setAttribute("aria-expanded", "false");
+        activeThumb = null;
+        photoPreview.hidePopover();
+    }
+
+    function openPhoto(thumb) {
+        clearTimeout(closeTimer);
+        if (thumb === activeThumb || thumb.disabled) return;
+        const thumbnail = thumb.querySelector("img");
+        const anchor = thumb.getBoundingClientRect();
+        const table = gridRegion.getBoundingClientRect();
+        const left = Math.max(8, table.left);
+        const right = Math.min(document.documentElement.clientWidth - 8, table.right);
+        const top = Math.max(8, table.top);
+        const bottom = Math.min(window.innerHeight - 8, table.bottom);
+        const size = Math.min(248, right - left, bottom - top);
+        if (size < 60) return;
+        const gap = 8;
+        const side = anchor.right + gap + size <= right ? anchor.right + gap : anchor.left - gap - size;
+        const fixedSide = Math.max(left, Math.min(side, right - size));
+        const alignedTop = Math.max(top, Math.min(anchor.top, bottom - size));
+
+        activeThumb?.setAttribute("aria-expanded", "false");
+        activeThumb = thumb;
+        thumb.setAttribute("aria-expanded", "true");
+        photoPreview.style.left = `${fixedSide}px`;
+        photoPreview.style.top = `${alignedTop}px`;
+        photoPreview.style.width = photoPreview.style.height = `${size}px`;
+        const url = new URL(thumbnail.src);
+        url.pathname = url.pathname.replace("/wc100/", "/wc400/");
+        if (image.src !== url.href) image.src = url.href;
+        photoPreview.showPopover();
+    }
+
+    function leavePhoto(event) {
+        if (!activeThumb || photoPreview.contains(event.relatedTarget) || activeThumb.contains(event.relatedTarget)) return;
+        if (!activeThumb.matches(":focus-visible")) closeTimer = setTimeout(closePhoto, 120);
+    }
+
+    gridRegion.addEventListener("pointerover", event => {
+        const thumb = event.target.closest("button.product-thumb");
+        if (event.pointerType === "mouse" && thumb) openPhoto(thumb);
+    });
+    gridRegion.addEventListener("pointerout", event => {
+        if (event.pointerType === "mouse" && event.target.closest("button.product-thumb") === activeThumb) leavePhoto(event);
+    });
+    gridRegion.addEventListener("focusin", event => {
+        if (event.target.matches("button.product-thumb:focus-visible")) openPhoto(event.target);
+    });
+    gridRegion.addEventListener("focusout", event => {
+        if (event.target === activeThumb) closePhoto();
+    });
+    gridRegion.addEventListener("click", event => {
+        const thumb = event.target.closest("button.product-thumb");
+        if (thumb && thumb !== activeThumb) openPhoto(thumb);
+        else if (activeThumb) closePhoto();
+    });
+    gridRegion.addEventListener("error", event => {
+        if (event.target.matches?.(".product-thumb img")) {
+            event.target.hidden = true;
+            event.target.closest("button").disabled = true;
+        }
+    }, true);
+    image.addEventListener("error", () => {
+        const thumbnail = activeThumb?.querySelector("img");
+        if (thumbnail && image.src !== thumbnail.src) image.src = thumbnail.src;
+        else closePhoto();
+    });
+    photoPreview.addEventListener("pointerenter", () => clearTimeout(closeTimer));
+    photoPreview.addEventListener("pointerleave", leavePhoto);
+    gridRegion.addEventListener("scroll", closePhoto, {passive: true});
+    window.addEventListener("scroll", closePhoto, {passive: true});
+    window.addEventListener("resize", closePhoto);
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && activeThumb) closePhoto();
+    });
+}
 const schemeSelector = filterForm?.elements.payout_scheme;
 const catalog = filterForm?.closest(".catalog");
 const pageSize = document.querySelector("#catalog-page-size");

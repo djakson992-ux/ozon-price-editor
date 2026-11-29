@@ -255,9 +255,13 @@
                                 </td>
                                 <th scope="row" class="pinned-product">
                                     <div class="product-identity">
-                                        <span class="product-thumb" aria-hidden="true">
-                                            {% if item.image_url %}<img src="{{ item.image_url }}" alt="" width="44" height="44" loading="lazy" decoding="async" referrerpolicy="no-referrer">{% endif %}
-                                        </span>
+                                        {% if item.image_url %}
+                                            <button type="button" class="product-thumb" aria-label="Увеличить фото · {{ name }}" aria-controls="product-photo-preview" aria-expanded="false">
+                                                <img src="{{ item.image_url }}" alt="" width="44" height="44" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+                                            </button>
+                                        {% else %}
+                                            <span class="product-thumb" aria-hidden="true"></span>
+                                        {% endif %}
                                         <div>
                                             {{ name }}
                                             {% if item.is_discounted %}<span class="markdown-label">Уценка FBS</span>{% endif %}
@@ -434,6 +438,9 @@
                     </nav>
                 {% endif %}
             </div>{% endif %}
+            <div id="product-photo-preview" class="product-photo-preview" popover="manual" aria-hidden="true">
+                <img alt="" referrerpolicy="no-referrer" decoding="async">
+            </div>
         </section>
     {% else %}
         <section class="catalog-empty" aria-labelledby="catalog-empty-title">
