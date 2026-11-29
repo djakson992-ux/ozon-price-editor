@@ -119,12 +119,22 @@
                     <button class="secondary edit-columns" type="button" popovertarget="catalog-columns" aria-label="Настроить колонки" title="Настроить колонки"><span aria-hidden="true">✎</span></button>
                     <div popover id="catalog-columns" class="filter-panel catalog-columns" aria-labelledby="catalog-columns-title">
                         <strong id="catalog-columns-title">Колонки таблицы</strong>
+                        <p class="filter-hint">Перетащите колонку за ручку слева или используйте стрелки.</p>
                         <div class="catalog-column-options">
                             {% for key, label in columns %}
-                                <label><input type="checkbox" value="{{ key }}" checked{% if key in ('code', 'product') %} disabled{% endif %}> {{ label }}</label>
+                                {% set pinned = key in ('code', 'product') %}
+                                <div class="catalog-column-option" data-column="{{ key }}">
+                                    {% if not pinned %}<span class="column-drag-handle" draggable="true" title="Перетащить колонку" aria-hidden="true">⠿</span>{% endif %}
+                                    <label><input type="checkbox" value="{{ key }}" checked{% if pinned %} disabled{% endif %}> {{ label }}</label>
+                                    {% if not pinned %}
+                                        <button type="button" class="secondary column-move" data-direction="up" aria-label="Поднять колонку «{{ label }}»" title="Поднять">↑</button>
+                                        <button type="button" class="secondary column-move" data-direction="down" aria-label="Опустить колонку «{{ label }}»" title="Опустить">↓</button>
+                                    {% endif %}
+                                </div>
                             {% endfor %}
                         </div>
                         <div class="filter-panel-actions">
+                            <button type="button" class="secondary reset-column-order">Сбросить порядок</button>
                             <button type="button" class="secondary reset-columns">Показать все</button>
                             <button type="button" popovertarget="catalog-columns" popovertargetaction="hide">Готово</button>
                         </div>

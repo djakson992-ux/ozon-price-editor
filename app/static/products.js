@@ -66,19 +66,25 @@ if (filterForm) {
 const gridRegion = document.querySelector(".table-scroll");
 const columnPanel = document.querySelector("#catalog-columns");
 if (gridRegion && columnPanel) {
-    const key = "ozon-price-editor:hidden-columns";
+    const hiddenKey = "ozon-price-editor:hidden-columns";
+    const orderKey = "ozon-price-editor:column-order";
     const table = gridRegion.querySelector(".pricing-grid");
     const columns = [...table.querySelectorAll("colgroup > col")];
-    const rows = table.querySelectorAll("thead > tr, tbody > .pricing-row");
+    const rows = [...table.querySelectorAll("thead > tr, tbody > .pricing-row")];
     const spanningCells = table.querySelectorAll("tbody > tr > td[colspan]");
-    const choices = [...columnPanel.querySelectorAll('input[type="checkbox"]:not(:disabled)')];
+    const list = columnPanel.querySelector(".catalog-column-options");
+    const entries = new Map([...list.children].map((option, index) => [option.dataset.column, {
+        option,
+        checkbox: option.querySelector('input[type="checkbox"]'),
+        nodes: [option, columns[index], ...rows.map(row => row.cells[index])],
+    }]));
+    const movable = [...entries.values()].filter(entry => !entry.checkbox.disabled);
+    const defaultOrder = movable.map(entry => entry.option.dataset.column);
 
     function applyColumns() {
-        for (const choice of choices) {
-            const index = columns.findIndex(col => col.classList.contains(`col-${choice.value}`));
-            if (columns[index].hidden === !choice.checked) continue;
-            columns[index].hidden = !choice.checked;
-            for (const row of rows) row.cells[index].hidden = !choice.checked;
+        for (const {checkbox, nodes} of movable) {
+            if (nodes[1].hidden === !checkbox.checked) continue;
+            for (const node of nodes.slice(1)) node.hidden = !checkbox.checked;
         }
         const visible = columns.filter(col => !col.hidden).length;
         for (const cell of spanningCells) cell.colSpan = visible;
@@ -87,16 +93,16 @@ if (gridRegion && columnPanel) {
     function saveColumns() {
         applyColumns();
         try {
-            localStorage.setItem(key, JSON.stringify(choices.filter(choice => !choice.checked).map(choice => choice.value)));
+            localStorage.setItem(hiddenKey, JSON.stringify(movable.filter(({checkbox}) => !checkbox.checked).map(({checkbox}) => checkbox.value)));
         } catch {
             // Keep the current layout if the browser has disabled storage.
         }
     }
 
     try {
-        const saved = JSON.parse(localStorage.getItem(key));
+        const saved = JSON.parse(localStorage.getItem(hiddenKey));
         if (Array.isArray(saved)) {
-            for (const choice of choices) choice.checked = !saved.includes(choice.value);
+            for (const {checkbox} of movable) checkbox.checked = !saved.includes(checkbox.value);
             applyColumns();
         }
     } catch {
@@ -104,13 +110,108 @@ if (gridRegion && columnPanel) {
     }
     columnPanel.addEventListener("change", saveColumns);
     columnPanel.querySelector(".reset-columns").addEventListener("click", () => {
-        for (const choice of choices) choice.checked = true;
+        for (const {checkbox} of movable) checkbox.checked = true;
         saveColumns();
     });
+
+    function isMovable(option) {
+        return Boolean(option?.querySelector(".column-drag-handle"));
+    }
+
+    function moveColumn(option, before) {
+        if (option === before || option.nextElementSibling === before) return;
+        const target = before ? entries.get(before.dataset.column) : null;
+        entries.get(option.dataset.column).nodes.forEach((node, index) => {
+            node.parentNode.insertBefore(node, target?.nodes[index] ?? null);
+        });
+    }
+
+    function applyOrder(order) {
+        const keys = [...new Set([...order, ...defaultOrder])].filter(key => defaultOrder.includes(key));
+        let before = null;
+        for (const key of keys.reverse()) {
+            const option = entries.get(key).option;
+            moveColumn(option, before);
+            before = option;
+        }
+    }
+
+    function saveOrder() {
+        try {
+            const order = [...list.children].filter(isMovable).map(option => option.dataset.column);
+            localStorage.setItem(orderKey, JSON.stringify(order));
+        } catch {
+            // The new order is still applied to the current table.
+        }
+    }
+
+    try {
+        const saved = JSON.parse(localStorage.getItem(orderKey));
+        if (Array.isArray(saved)) applyOrder(saved);
+    } catch {
+        // Use the default order if stored settings are unavailable.
+    }
+    columnPanel.querySelector(".reset-column-order").addEventListener("click", () => {
+        applyOrder(defaultOrder);
+        saveOrder();
+    });
+    list.addEventListener("click", event => {
+        const button = event.target.closest(".column-move");
+        if (!button) return;
+        const option = button.closest(".catalog-column-option");
+        const up = button.dataset.direction === "up";
+        const neighbor = up ? option.previousElementSibling : option.nextElementSibling;
+        if (!isMovable(neighbor)) return;
+        moveColumn(option, up ? neighbor : neighbor.nextElementSibling);
+        saveOrder();
+        button.focus({preventScroll: true});
+    });
+
+    let dragged = null;
+    let dropTarget = null;
+    function clearDropTarget() {
+        dropTarget?.classList.remove("drop-before", "drop-after");
+        dropTarget = null;
+    }
+    function finishDrag() {
+        clearDropTarget();
+        dragged?.classList.remove("is-dragging");
+        dragged = null;
+    }
+    list.addEventListener("dragstart", event => {
+        const handle = event.target.closest(".column-drag-handle");
+        if (!handle) return;
+        dragged = handle.closest(".catalog-column-option");
+        dragged.classList.add("is-dragging");
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", dragged.dataset.column);
+    });
+    list.addEventListener("dragover", event => {
+        if (!dragged) return;
+        const option = event.target.closest(".catalog-column-option");
+        if (!isMovable(option) || option === dragged) {
+            clearDropTarget();
+            return;
+        }
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        clearDropTarget();
+        dropTarget = option;
+        const bounds = option.getBoundingClientRect();
+        option.classList.add(event.clientY < bounds.top + bounds.height / 2 ? "drop-before" : "drop-after");
+    });
+    list.addEventListener("drop", event => {
+        if (!dragged || !dropTarget) return;
+        event.preventDefault();
+        moveColumn(dragged, dropTarget.classList.contains("drop-before") ? dropTarget : dropTarget.nextElementSibling);
+        saveOrder();
+        finishDrag();
+    });
+    list.addEventListener("dragend", finishDrag);
     columnPanel.addEventListener("toggle", event => {
         if (event.newState !== "open") return;
         placeTablePopover(columnPanel, document.querySelector(".edit-columns"));
-        choices[0]?.focus({preventScroll: true});
+        list.querySelector('input:not(:disabled)')?.focus({preventScroll: true});
     });
 }
 
