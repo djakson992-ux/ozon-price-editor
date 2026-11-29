@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% set title = "История" %}
+{% set active = "history" %}
+{% block content %}
+    <header class="catalog-heading"><h1>История</h1></header>
+    {% if batches %}
+        <section class="catalog" aria-label="История отправок в Ozon">
+            <div class="history-scroll" tabindex="0" role="region" aria-label="Таблица отправок">
+                <table class="history-table">
+                    <thead><tr>
+                        <th scope="col">Дата отправки</th>
+                        <th scope="col">Товаров</th>
+                        <th scope="col">Результат</th>
+                        <th scope="col">Действие</th>
+                    </tr></thead>
+                    <tbody>
+                        {% for batch in batches %}
+                            {% set fully_confirmed = batch.state == 'finished' and batch.confirmed == batch.product_count %}
+                            <tr>
+                                <th scope="row"><time datetime="{{ batch.submitted_at }}">{{ batch.submitted_at | moscow_date }}</time></th>
+                                <td>{{ batch.product_count }}</td>
+                                <td>
+                                    {% if batch.state == 'sending' %}
+                                        <span class="status">В процессе</span>
+                                    {% elif batch.state == 'interrupted' %}
+                                        <span class="status warning">Отправка прервана</span>
+                                    {% elif fully_confirmed %}
+                                        <span class="status ok">Подтверждено Ozon</span>
+                                    {% else %}
+                                        <span class="status warning">Подтверждено {{ batch.confirmed }} из {{ batch.product_count }}</span>
+                                    {% endif %}
+                                </td>
+                                <td><a class="history-result-link" href="/history/{{ batch.id }}?page={{ page }}"
+                                       aria-label="Открыть результат отправки от {{ batch.submitted_at | moscow_date }}">Открыть <span aria-hidden="true">›</span></a></td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if pages > 1 %}
+                <nav class="catalog-footer pagination" aria-label="Страницы истории">
+                    {% if page > 1 %}<a href="/history?page={{ page - 1 }}">Назад</a>{% endif %}
+                    <span>Страница {{ page }} из {{ pages }}</span>
+                    {% if page < pages %}<a href="/history?page={{ page + 1 }}">Далее</a>{% endif %}
+                </nav>
+            {% endif %}
+        </section>
+    {% else %}
+        <section class="catalog-empty">
+            <h2>Пока нет отправок</h2>
+            <p>Здесь появятся изменения после отправки цен в Ozon.</p>
+        </section>
+    {% endif %}
+{% endblock %}

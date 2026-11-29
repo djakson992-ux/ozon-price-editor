@@ -373,13 +373,23 @@ class SettingsStore:
                     AND client_id = (SELECT client_id FROM ozon_settings WHERE id = 1)
             """, (batch_id,)).fetchone()
 
-    def latest_price_batch(self, client_id: str) -> str | None:
-        with closing(self.connect()) as connection:
-            row = connection.execute("""
-                SELECT id FROM ozon_price_batches WHERE client_id = ? AND submitted_at IS NOT NULL
-                ORDER BY submitted_at DESC LIMIT 1
-            """, (client_id,)).fetchone()
-            return row["id"] if row else None
+    def price_history(self, page: int, page_size: int) -> tuple[int, int, list[sqlite3.Row]]:
+        with closing(self.connect()) as connection, connection:
+            connection.execute("BEGIN")
+            scope = """FROM ozon_price_batches
+                       WHERE client_id = (SELECT client_id FROM ozon_settings WHERE id = 1)
+                         AND submitted_at IS NOT NULL"""
+            count = connection.execute(f"SELECT COUNT(*) {scope}").fetchone()[0]
+            pages = max(1, (count + page_size - 1) // page_size)
+            page = min(page, pages)
+            rows = connection.execute(f"""
+                SELECT id, state, submitted_at, json_array_length(changes) AS product_count,
+                    (SELECT COUNT(*) FROM json_each(results)
+                     WHERE json_extract(value, '$.status') IN ('updated', 'already')) AS confirmed
+                {scope}
+                ORDER BY submitted_at DESC, id DESC LIMIT ? OFFSET ?
+            """, (page_size, (page - 1) * page_size)).fetchall()
+            return page, pages, rows
 
     def claim_prices(self, batch_id: str, client_id: str, encrypted_key: bytes) -> sqlite3.Row | None:
         with closing(self.connect()) as connection, connection:

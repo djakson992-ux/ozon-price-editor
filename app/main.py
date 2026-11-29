@@ -294,7 +294,7 @@ def render_products(
     request: Request, page: int = 1, *, error: str | None = None,
     status_code: int = 200, entered: dict[int, dict[str, str]] | None = None,
     status: str = "ALL", only_discounted: bool = False,
-    q: str = "", batch: sqlite3.Row | None = None, view: CatalogFilters | None = None,
+    q: str = "", batch: sqlite3.Row | None = None, view: CatalogFilters | None = None, history_page: int | None = None,
 ) -> HTMLResponse:
     store: SettingsStore = request.app.state.settings
     view = view or CatalogFilters()
@@ -376,7 +376,6 @@ def render_products(
             "pages": (count + page_size - 1) // page_size if page_size else 1,
             "error": error,
             "entered": entered or {},
-            "latest_batch": store.latest_price_batch(account) if account is not None else None,
             "status": status,
             "status_tabs": STATUS_TABS,
             "status_counts": store.catalog_counts(account, only_discounted) if account is not None else {},
@@ -397,6 +396,7 @@ def render_products(
             "numeric_fields": NUMERIC_FIELDS,
             "filter_operators": OPERATORS,
             "batch": batch,
+            "history_page": history_page,
             "batch_changes": batch_changes,
             "batch_results": json.loads(batch["results"]) if batch and batch["results"] else {},
             "obsolete": bool(batch and batch["state"] == "draft" and outdated_price_batch(list(batch_changes.values()))),
@@ -598,10 +598,32 @@ def review_prices(
 
 def render_price_batch(
     request: Request, batch: sqlite3.Row, *, error: str | None = None, status_code: int = 200,
+    history_page: int | None = None,
 ) -> HTMLResponse:
     return render_products(request, batch["page"], status=batch["catalog_status"], only_discounted=bool(batch["only_discounted"]),
                            q=batch["search"], batch=batch, error=error, status_code=status_code,
-                           view=CatalogFilters.parse(QueryParams(batch["filter_query"])))
+                           view=CatalogFilters.parse(QueryParams(batch["filter_query"])), history_page=history_page)
+
+
+@app.get("/history", response_class=HTMLResponse)
+def history(request: Request, page: Annotated[int, Query(ge=1)] = 1) -> HTMLResponse:
+    store: SettingsStore = request.app.state.settings
+    page, pages, batches = store.price_history(page, 30)
+    return templates.TemplateResponse(
+        request=request,
+        name="history.html",
+        context={"page": page, "pages": pages, "batches": batches},
+        headers=page_headers,
+    )
+
+
+@app.get("/history/{batch_id}", response_class=HTMLResponse)
+def history_result(request: Request, batch_id: UUID, page: Annotated[int, Query(ge=1)] = 1) -> HTMLResponse:
+    store: SettingsStore = request.app.state.settings
+    batch = store.price_batch(batch_id.hex)
+    if batch is None or batch["submitted_at"] is None:
+        raise HTTPException(404, "Отправка не найдена.")
+    return render_price_batch(request, batch, history_page=page)
 
 
 def outdated_price_batch(changes: list[dict]) -> bool:

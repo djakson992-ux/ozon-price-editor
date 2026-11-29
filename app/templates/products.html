@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% import "catalog_controls.html" as filters with context %}
-{% set title = "Товары" %}
-{% set active = "products" %}
+{% set title = ('Проверка изменений' if batch.state == 'draft' else 'Результат отправки') if batch else 'Товары' %}
+{% set active = 'history' if history_page else 'products' %}
 {% macro product_link(href, label, name) %}
     <a href="{{ href }}" target="_blank" rel="noopener noreferrer" title="{{ label }}" aria-label="{{ label }} — {{ name }} (новая вкладка)">
         {{ caller() }}
@@ -28,8 +28,18 @@
 {% block content %}
     <header class="catalog-heading">
         <div>
-            <h1>Товары</h1>
-            {% if synced_at and not batch %}
+            <div class="catalog-title-row">
+                {% if batch %}
+                    {% set back_label = 'К истории отправок' if history_page else 'К редактированию товаров' %}
+                    {% set back_url = '/history?page=' ~ history_page if history_page else catalog_url(batch.page, batch.catalog_status, batch.only_discounted, batch.search, view_query) %}
+                    <a class="back-control" href="{{ back_url }}{% if batch.state == 'draft' and not obsolete %}&amp;edit={{ batch.id }}{% endif %}"
+                       aria-label="{{ back_label }}" title="{{ back_label }}"><span aria-hidden="true">←</span></a>
+                {% endif %}
+                <h1>{{ title }}</h1>
+            </div>
+            {% if batch and batch.submitted_at %}
+                <p class="catalog-meta">Отправлено <time datetime="{{ batch.submitted_at }}">{{ batch.submitted_at | moscow_date }}</time></p>
+            {% elif synced_at and not batch %}
                 <p class="catalog-meta">
                     <span>Товары <time datetime="{{ synced_at }}">{{ synced_at | moscow_date }}</time></span>
                     {% if promo_at %}<span>Акции <time datetime="{{ promo_at }}">{{ promo_at | moscow_date }}</time></span>{% endif %}
@@ -38,9 +48,8 @@
                 </p>
             {% endif %}
         </div>
-        {% if connected %}
+        {% if connected and not batch %}
             <div class="catalog-actions">
-                {% if latest_batch and not batch %}<a href="/products?batch={{ latest_batch }}">Последняя отправка</a>{% endif %}
                 <form action="/products/sync" method="post" data-pending="Загружаем товары, цены и акции из Ozon…">
                     <input type="hidden" name="status" value="{{ status }}">
                     <input type="hidden" name="only_discounted" value="{{ 'true' if only_discounted else 'false' }}">
@@ -70,14 +79,15 @@
     {% endif %}
     {% if rows or (synced_at and not batch) %}
         {% if batch %}
+            {% if (batch.state == 'draft' and not obsolete) or batch.state == 'sending' %}
             <div class="price-toolbar">
-                <a href="{{ catalog_url(batch.page, batch.catalog_status, batch.only_discounted, batch.search, view_query) }}{% if batch.state == 'draft' and not obsolete %}&amp;edit={{ batch.id }}{% endif %}">К редактированию товаров</a>
                 {% if batch.state == 'draft' and not obsolete %}
                     <form method="post" action="/products/prices/{{ batch.id }}/confirm" data-pending="Отправляем изменения в Ozon…">
                         <button type="submit">Отправить в Ozon · {{ batch_changes | length }}</button>
                     </form>
-                {% elif batch.state == 'sending' %}<a href="/products?batch={{ batch.id }}">Проверить результат</a>{% endif %}
+                {% elif batch.state == 'sending' %}<a class="history-result-link" href="{{ '/history/' ~ batch.id ~ '?page=' ~ history_page if history_page else '/products?batch=' ~ batch.id }}">Проверить результат</a>{% endif %}
             </div>
+            {% endif %}
             {% if obsolete %}<p class="error">Правила изменения цен обновились. Введите изменения заново.</p>{% endif %}
             {% if batch.state == 'draft' and not obsolete %}<p class="catalog-meta">Проверьте цены и запланированный выход из акций.</p>{% endif %}
             {% if batch.state == 'interrupted' %}<p class="error">Отправка прервалась. Сверьте товары в Ozon перед новой попыткой.</p>{% endif %}
