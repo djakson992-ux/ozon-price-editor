@@ -1,0 +1,92 @@
+{% macro sort_button(key, label, numeric=false) %}
+    {% set selected = view.sort == key %}
+    {% set direction = ('asc' if view.direction == 'desc' else 'desc') if selected else ('desc' if numeric else 'asc') %}
+    {% set order = ('от меньшего к большему' if direction == 'asc' else 'от большего к меньшему') if numeric
+        else ('от А до Я и от A до Z' if direction == 'asc' else 'от Я до А и от Z до A') %}
+    <button type="button" class="column-sort{% if selected %} is-active{% endif %}" data-sort="{{ key }}" data-direction="{{ direction }}"
+            aria-label="{{ label }} — сортировать {{ order }}" title="Сортировать {{ order }}">
+        <span aria-hidden="true">{{ ('↑' if view.direction == 'asc' else '↓') if selected else '↕' }}</span>
+    </button>
+{% endmacro %}
+
+{% macro text_filter(key, label, placeholder='Содержит…') %}
+    <input class="column-text{% if key in active_filters %} is-active{% endif %}" type="search" form="catalog-filter"
+           name="{{ key }}" aria-label="{{ label }}" placeholder="{{ placeholder }}" maxlength="120" value="{{ view.values.get(key, '') }}">
+{% endmacro %}
+
+{% macro panel_button(key, label, caption='Условие') %}
+    <button type="button" class="column-filter{% if key in active_filters %} is-active{% endif %}" popovertarget="filter-{{ key }}"
+            aria-label="{{ label }}{% if key in active_filters %}, фильтр применён{% endif %}" title="{{ caption }}">
+        {{ caption }}{% if key in active_filters %} <span aria-hidden="true">✓</span>{% endif %}
+    </button>
+{% endmacro %}
+
+{% macro panel_actions() %}
+    <div class="filter-panel-actions">
+        <button type="button" class="secondary" data-clear-filter>Сбросить</button>
+        <button type="submit" form="catalog-filter">Применить</button>
+    </div>
+{% endmacro %}
+
+{% macro numeric_filter(key, unit, hint=none) %}
+    {% set label = numeric_fields[key][0] %}
+    {% set selected_op = view.values.get(key ~ '_op', 'gte') %}
+    {% set value = view.values.get(key ~ '_value', '') %}
+    {% set end = view.values.get(key ~ '_end', '') %}
+    {% set symbol = {'eq': '=', 'gte': '≥', 'lte': '≤', 'gt': '>', 'lt': '<'} %}
+    {% set caption = (value ~ '–' ~ end if selected_op == 'between' else symbol[selected_op] ~ ' ' ~ value) if value or end else 'Условие' %}
+    {{ panel_button(key, label ~ ' — числовой фильтр', caption) }}
+    <div popover id="filter-{{ key }}" class="filter-panel" aria-label="{{ label }}">
+        <strong>{{ label }}</strong>
+        {% if hint %}<p class="filter-hint">{{ hint }}</p>{% endif %}
+        <label>Условие
+            <select form="catalog-filter" name="{{ key }}_op" class="filter-operator">
+                {% for op, spec in filter_operators.items() %}
+                    <option value="{{ op }}"{% if selected_op == op %} selected{% endif %}>{{ spec[0] }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>{{ 'Значение, ' ~ unit }}
+            <input form="catalog-filter" name="{{ key }}_value" inputmode="{{ 'numeric' if key == 'stock' else 'decimal' }}"
+                   value="{{ value }}" maxlength="24">
+        </label>
+        <label class="filter-range-end"{% if selected_op != 'between' %} hidden{% endif %}>До, {{ unit }}
+            <input form="catalog-filter" name="{{ key }}_end" inputmode="{{ 'numeric' if key == 'stock' else 'decimal' }}"
+                   value="{{ end }}" maxlength="24">
+        </label>
+        {{ panel_actions() }}
+    </div>
+{% endmacro %}
+
+{% macro choice_filter(key, label, trigger_label, all_label, text_key, exact_key, options) %}
+    {% set selected = view.values.get(exact_key, '') | lower %}
+    {{ panel_button(key, trigger_label, view.values.get(exact_key) or view.values.get(text_key) or all_label) }}
+    <div popover id="filter-{{ key }}" class="filter-panel" aria-label="{{ label }}">
+        <strong>{{ label }}</strong>
+        <label>Содержит
+            {{ text_filter(text_key, label ~ ' — поиск по тексту') }}
+        </label>
+        <label>{{ label }} из списка
+            <select form="catalog-filter" name="{{ exact_key }}">
+                <option value="">{{ all_label }}</option>
+                {% for option in options %}
+                    <option{% if selected == option | lower %} selected{% endif %}>{{ option }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        {{ panel_actions() }}
+    </div>
+{% endmacro %}
+
+{% macro status_filter() %}
+    {{ panel_button('state', 'Фильтр по статусу', ('Выбрано ' ~ view.states | length) if view.states else 'Все статусы') }}
+    <div popover id="filter-state" class="filter-panel" aria-label="Статус товара">
+        <strong>Статус товара</strong>
+        <div class="filter-status-options">
+            {% for state in state_options %}
+                <label><input type="checkbox" name="state" value="{{ state }}" form="catalog-filter"{% if state in view.states %} checked{% endif %}> {{ state }}</label>
+            {% endfor %}
+        </div>
+        {{ panel_actions() }}
+    </div>
+{% endmacro %}

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% set title = 'Результат изменения акции' %}
+{% set active = 'products' %}
+{% block content %}
+    <h1>Результат изменения акции</h1>
+    <section class="promo-confirm">
+        <h2>{{ promo.title }}</h2>
+        <p>{{ action }} · Товар {{ promo.product_id }}</p>
+        {% if limit_saved %}<p>Ограничение сохранено в Ozon <strong>{{ limit_saved | price(promo.currency) }}</strong>.</p>{% endif %}
+        {% if prices_saved %}<p>Ozon принял предельную цену и ограничение <strong>{{ prices_saved | price(promo.currency) }}</strong>.</p>{% endif %}
+        {% if not result %}
+            <p>Идёт отправка. <a href="">Проверить результат</a></p>
+        {% elif result.status == 'updated' %}
+            <p><span class="status ok">Подтверждено Ozon</span></p>
+            {% for note in result.notes %}<p>{{ note }}</p>{% endfor %}
+            <p>Обновите товары и акции, чтобы увидеть фактическое участие и буст.</p>
+        {% else %}
+            <p><span class="status warning">{{ {'rejected': 'Отклонено', 'skipped': 'Пропущено'}.get(result.status, 'Исход неизвестен') }}</span></p>
+            {% for note in result.notes %}<p>{{ note }}</p>{% endfor %}
+        {% endif %}
+        <a href="/products/{{ promo.product_id }}/promotions">К акциям товара</a>
+    </section>
+{% endblock %}

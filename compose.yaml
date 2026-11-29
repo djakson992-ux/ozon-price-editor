@@ -1,0 +1,20 @@
+name: ozon-price-editor
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${OZON_EDITOR_PORT:-8000}:8000"
+    volumes:
+      - settings:/data
+      - encryption:/keys
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  settings:
+  encryption:

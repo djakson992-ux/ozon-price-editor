@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% set title = "Настройки" %}
+{% set active = "settings" %}
+{% block content %}
+        <h1>Настройки</h1>
+        <section class="settings-card" aria-labelledby="ozon-title">
+            <div class="section-heading">
+                <h2 id="ozon-title">Подключение к Ozon Seller</h2>
+                {% if not saved %}
+                    <span class="status">Не подключено</span>
+                {% elif saved.status == 'ok' %}
+                    <span class="status ok">Подключено</span>
+                {% elif saved.status == 'rejected' %}
+                    <span class="status warning">Доступ отклонён</span>
+                {% else %}
+                    <span class="status warning">Ошибка проверки</span>
+                {% endif %}
+            </div>
+            <p class="help">В кабинете <a href="https://seller.ozon.ru/">Ozon Seller</a> откройте «Настройки» → «API-ключи».</p>
+            {% if saved %}
+                <dl>
+                    <dt>Сохранённый Client ID</dt>
+                    <dd>{{ saved.client_id }}</dd>
+                    <dt>Последняя проверка</dt>
+                    <dd>{{ saved.checked_at | moscow_date }}</dd>
+                    {% if saved.expires_at %}
+                        <dt>Ключ действует до</dt>
+                        <dd>{{ saved.expires_at | moscow_date }}</dd>
+                    {% endif %}
+                </dl>
+            {% endif %}
+            {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+            <form method="post" action="/settings" autocomplete="off">
+                <div class="field">
+                    <label for="client-id">Client ID</label>
+                    <input id="client-id" name="client_id" inputmode="numeric" maxlength="32" value="{{ client_id }}" required>
+                </div>
+                <div class="field">
+                    <label for="api-key">API-ключ</label>
+                    <input id="api-key" name="api_key" type="password" autocomplete="new-password" maxlength="512"
+                           {% if saved %}placeholder="Введите новый ключ"{% endif %} required>
+                </div>
+                <div class="actions">
+                    <button type="submit">Проверить и сохранить</button>
+                    {% if saved %}
+                        <button class="secondary" type="submit" form="recheck">Проверить сохранённый ключ</button>
+                    {% endif %}
+                </div>
+            </form>
+            {% if saved %}<form id="recheck" method="post" action="/settings/check"></form>{% endif %}
+        </section>
+        <section id="price-feed" class="settings-card" aria-labelledby="price-feed-title">
+            <div class="section-heading">
+                <h2 id="price-feed-title">XML-фид цен</h2>
+                {% if feed and feed.error %}
+                    <span class="status warning">Последнее обновление не удалось</span>
+                {% elif feed %}
+                    <span class="status ok">Подключён</span>
+                {% else %}
+                    <span class="status">Не подключён</span>
+                {% endif %}
+            </div>
+            <p class="help">Зачёркнутая цена загружается из <code>oldprice</code> по артикулу товара. Фид обновляется каждые {{ feed_interval }} минут, пока приложение запущено.</p>
+            {% if feed %}
+                <dl>
+                    <dt>Последняя успешная загрузка</dt>
+                    <dd>{{ feed.synced_at | moscow_date }}</dd>
+                    <dt>Цен в фиде</dt>
+                    <dd>{{ feed_counts[0] }}</dd>
+                    <dt>Совпадений вне архива</dt>
+                    <dd>{{ feed_counts[1] }}</dd>
+                </dl>
+            {% endif %}
+            {% if feed_error %}<p class="error" role="alert">{{ feed_error }}</p>{% endif %}
+            <form method="post" action="/settings/feed">
+                <div class="field">
+                    <label for="feed-url">Адрес XML-фида</label>
+                    <input id="feed-url" name="url" type="url" maxlength="2048" value="{{ feed_url }}" required>
+                </div>
+                <div class="field">
+                    <label for="feed-markup">Наценка в зачёркнутой цене, %</label>
+                    <input id="feed-markup" name="markup" inputmode="decimal" maxlength="9" value="{{ feed_markup }}"
+                           aria-describedby="feed-rrp-help" required>
+                    <small id="feed-rrp-help">При наценке 80% зачёркнутая цена делится на 1,8.</small>
+                </div>
+                <div class="actions">
+                    {% if feed %}<button type="submit" formaction="/settings/feed/markup" formnovalidate>Сохранить наценку</button>{% endif %}
+                    <button type="submit"{% if feed %} class="secondary"{% endif %}>{{ 'Сохранить и обновить фид' if feed else 'Подключить и загрузить фид' }}</button>
+                </div>
+            </form>
+        </section>
+{% endblock %}

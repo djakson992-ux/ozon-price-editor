@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ title }} · Ozon Price Editor</title>
+    <link rel="stylesheet" href="/static/settings.css?v={{ static_versions['settings.css'] }}">
+    {% block head %}{% endblock %}
+</head>
+<body>
+    <a class="skip-link" href="#main-content">К содержанию</a>
+    <aside class="sidebar">
+        <div class="brand">
+            <span class="brand-mark" aria-hidden="true">₽</span>
+            <span class="brand-name">Ozon Price Editor</span>
+        </div>
+        <nav aria-label="Основное меню">
+            <a href="/products"{% if active == 'products' %} aria-current="page"{% endif %}><span class="nav-icon nav-catalog" aria-hidden="true"></span>Товары</a>
+            <a href="/settings"{% if active == 'settings' %} aria-current="page"{% endif %}><span class="nav-icon nav-settings" aria-hidden="true">⚙</span>Настройки</a>
+        </nav>
+    </aside>
+    <main id="main-content" class="{{ 'catalog-main' if active == 'products' else 'settings-main' }}" tabindex="-1">
+        {% block content %}{% endblock %}
+    </main>
+</body>
+</html>

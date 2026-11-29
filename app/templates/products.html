@@ -1,0 +1,442 @@
+{% extends "base.html" %}
+{% import "catalog_controls.html" as filters with context %}
+{% set title = "Товары" %}
+{% set active = "products" %}
+{% macro product_link(href, label, name) %}
+    <a href="{{ href }}" target="_blank" rel="noopener noreferrer" title="{{ label }}" aria-label="{{ label }} — {{ name }} (новая вкладка)">
+        {{ caller() }}
+    </a>
+{% endmacro %}
+{% macro compare_payouts(costs, field, currency) %}
+    <div class="payout-comparison">
+        {% for name in payout_schemes.values() %}
+            {% set scheme = costs.by_scheme.get(name) if costs and not costs.stale else none %}
+            {% set rates = costs.rrp_ranges.get(name) if scheme else none %}
+            {% set bounds = rates if field == 'payout_rrp' else (scheme.payout_low, scheme.payout_high) if scheme and not scheme.partial else none %}
+            <div class="payout-comparison-line">
+                <span class="payout-scheme-label"{% if name == 'realFBS' %} title="Без доставки перевозчиком продавца"{% endif %}>{{ name }}</span>
+                {% if bounds %}
+                    <output class="{{ 'payout-value' if field == 'payout' else 'payout-rrp-value' }}" data-cost-value="{{ field }}" data-cost-scheme="{{ name }}">≈ {{ bounds[0] | cost_range(bounds[1], currency) }}</output>
+                {% else %}
+                    <span title="{{ 'Обновите товары для расчёта' if costs and costs.stale else 'Нет данных для расчёта' }}">—</span>
+                {% endif %}
+            </div>
+        {% endfor %}
+    </div>
+{% endmacro %}
+{% block head %}<script src="/static/products.js?v={{ static_versions['products.js'] }}" defer></script>{% endblock %}
+{% block content %}
+    <header class="catalog-heading">
+        <div>
+            <h1>Товары</h1>
+            {% if synced_at and not batch %}
+                <p class="catalog-meta">
+                    <span>Товары <time datetime="{{ synced_at }}">{{ synced_at | moscow_date }}</time></span>
+                    {% if promo_at %}<span>Акции <time datetime="{{ promo_at }}">{{ promo_at | moscow_date }}</time></span>{% endif %}
+                    {% if feed %}<span>Фид цен <time datetime="{{ feed.synced_at }}">{{ feed.synced_at | moscow_date }}</time></span>
+                    {% else %}<a href="/settings#price-feed">Подключить фид зачёркнутых цен</a>{% endif %}
+                </p>
+            {% endif %}
+        </div>
+        {% if connected %}
+            <div class="catalog-actions">
+                {% if latest_batch and not batch %}<a href="/products?batch={{ latest_batch }}">Последняя отправка</a>{% endif %}
+                <form action="/products/sync" method="post" data-pending="Загружаем товары, цены и акции из Ozon…">
+                    <input type="hidden" name="status" value="{{ status }}">
+                    <input type="hidden" name="only_discounted" value="{{ 'true' if only_discounted else 'false' }}">
+                    <input type="hidden" name="q" value="{{ q }}">
+                    <input type="hidden" name="view_query" value="{{ view_query }}">
+                    <button type="submit" class="{{ 'secondary' if synced_at else 'primary' }}"><span class="refresh-icon" aria-hidden="true">↻</span>{{ 'Обновить товары и акции' if synced_at else 'Загрузить из Ozon' }}</button>
+                </form>
+            </div>
+        {% endif %}
+    </header>
+    <p class="sync-progress" role="status" id="sync-progress"></p>
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    {% if feed and feed.error %}<p class="filter-error" role="status">Фид цен не обновился. Используются цены последней успешной загрузки. <a href="/settings#price-feed">Настройки фида</a></p>{% endif %}
+    {% if synced_at and not batch %}
+        <div class="catalog-filters">
+            <nav class="catalog-statuses" aria-label="Статусы товаров">
+                {% for key, label in status_tabs.items() %}
+                    <a href="{{ catalog_url(status=key, only_discounted=only_discounted, q=q, view_query=view_query) }}"
+                       {% if key == status %}aria-current="page"{% endif %}>{{ label }} <span>{{ status_counts.get(key, 0) }}</span></a>
+                {% endfor %}
+            </nav>
+            <a class="markdown-filter"{% if only_discounted %} data-active="true"{% endif %}
+               href="{{ catalog_url(status=status, only_discounted=not only_discounted, q=q, view_query=view_query) }}">
+                {{ 'Уценка FBS · сбросить' if only_discounted else 'Только уценка FBS' }}
+            </a>
+        </div>
+    {% endif %}
+    {% if rows or (synced_at and not batch) %}
+        {% if batch %}
+            <div class="price-toolbar">
+                <a href="{{ catalog_url(batch.page, batch.catalog_status, batch.only_discounted, batch.search, view_query) }}{% if batch.state == 'draft' and not obsolete %}&amp;edit={{ batch.id }}{% endif %}">К редактированию товаров</a>
+                {% if batch.state == 'draft' and not obsolete %}
+                    <form method="post" action="/products/prices/{{ batch.id }}/confirm" data-pending="Отправляем изменения в Ozon…">
+                        <button type="submit">Отправить в Ozon · {{ batch_changes | length }}</button>
+                    </form>
+                {% elif batch.state == 'sending' %}<a href="/products?batch={{ batch.id }}">Проверить результат</a>{% endif %}
+            </div>
+            {% if obsolete %}<p class="error">Правила изменения цен обновились. Введите изменения заново.</p>{% endif %}
+            {% if batch.state == 'draft' and not obsolete %}<p class="catalog-meta">Проверьте цены и запланированный выход из акций.</p>{% endif %}
+            {% if batch.state == 'interrupted' %}<p class="error">Отправка прервалась. Сверьте товары в Ozon перед новой попыткой.</p>{% endif %}
+        {% elif editable_ids %}
+            <form action="/products/prices/review" method="post" id="price-review" hidden>
+                <input type="hidden" name="page" value="{{ page }}">
+                <input type="hidden" name="account" value="{{ account }}">
+                <input type="hidden" name="status" value="{{ status }}">
+                <input type="hidden" name="only_discounted" value="{{ 'true' if only_discounted else 'false' }}">
+                <input type="hidden" name="q" value="{{ q }}">
+                <input type="hidden" name="view_query" value="{{ view_query }}">
+            </form>
+        {% endif %}
+        <section class="catalog" aria-label="Каталог Ozon" data-account="{{ account or '' }}" data-page="{{ page }}" data-selectable-count="{{ selectable_count }}">
+            {% if not batch %}
+                <div class="catalog-filter-bar">
+                <form action="/products" method="get" id="catalog-filter" aria-label="Фильтры таблицы">
+                    <input type="hidden" name="status" value="{{ status }}">
+                    <input type="hidden" name="only_discounted" value="{{ 'true' if only_discounted else 'false' }}">
+                    {% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}
+                    <input type="hidden" name="sort" value="{{ view.sort }}">
+                    <input type="hidden" name="dir" value="{{ view.direction }}">
+                    <input type="hidden" name="page_size" value="{{ view.page_size }}">
+                    <span>Найдено товаров <strong>{{ count }}</strong></span>
+                    {% if active_filters or view.sort or q %}
+                        {% if active_filters %}<span class="filter-count">Фильтров {{ active_filters | length }}</span>{% endif %}
+                        {% if q %}<span class="filter-count">Поиск «{{ q }}»</span>{% endif %}
+                        <a href="{{ catalog_url(status=status, only_discounted=only_discounted, view_query='page_size=' ~ view.page_size) }}">Сбросить всё</a>
+                    {% endif %}
+                </form>
+                <div class="catalog-tool-actions">
+                    <button class="secondary" type="submit" form="catalog-filter">Применить фильтры</button>
+                    {% if editable_ids %}<button type="submit" form="price-review">Проверить изменения</button>{% endif %}
+                </div>
+                </div>
+                {% for problem in view.errors %}<p class="filter-error" role="alert">{{ problem }}</p>{% endfor %}
+                <p id="scheme-switch-status" class="filter-error" role="status" hidden></p>
+            {% endif %}
+            {% if bulk_available %}
+                <form id="bulk-discount" class="bulk-discount" aria-label="Действия с выбранными товарами" novalidate hidden>
+                    <span class="bulk-count" aria-live="polite">Выбрано 0</span>
+                    <div class="bulk-rate">
+                        <label for="bulk-percent">Скидка, %</label>
+                        <input id="bulk-percent" aria-label="Скидка выбранным, %" inputmode="decimal" maxlength="8" autocomplete="off">
+                        <button type="submit" class="bulk-apply-discount secondary" disabled>Подставить</button>
+                    </div>
+                    <div class="bulk-rate">
+                        <label for="bulk-payout">К перечислению от РРЦ, %</label>
+                        <input id="bulk-payout" inputmode="decimal" maxlength="12" autocomplete="off" aria-describedby="bulk-payout-hint">
+                        {% set payout_target_hint = 'По нижней границе выплаты основной схемы каждого товара.' if view.compare_payouts else 'По нижней границе выплаты схемы, показанной в колонке «К выплате».' %}
+                        <button type="submit" class="bulk-apply-payout secondary" title="{{ payout_target_hint }}" disabled>Подобрать цены</button>
+                        <span id="bulk-payout-hint" hidden>{{ payout_target_hint }}</span>
+                    </div>
+                    <button type="button" class="bulk-exit secondary" disabled>Выйти из всех акций</button>
+                    <button type="button" class="clear-selection">Снять выбор</button>
+                    <span class="bulk-feedback" role="status"></span>
+                </form>
+                <div class="bulk-selection-offer" hidden>
+                    <span>Выбраны все доступные товары на этой странице.</span>
+                    <button type="button" class="select-filtered-products">Выбрать все {{ selectable_count }} по фильтрам</button>
+                </div>
+            {% endif %}
+            <div class="table-scroll" tabindex="0" role="region" aria-label="Таблица товаров и цен">
+                <table class="pricing-grid{% if view.compare_payouts %} compare-payouts{% endif %}">
+                    <colgroup>
+                        <col class="col-code"><col class="col-product"><col class="col-stock"><col class="col-category"><col class="col-brand"><col class="col-status">
+                        <col class="col-rrp"><col class="col-current"><col class="col-costs"><col class="col-payout"><col class="col-payout-rrp"><col class="col-new"><col class="col-percent">
+                        <col class="col-effective"><col class="col-boost"><col class="col-action">
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th scope="col" class="pinned-code">
+                                <div class="article-cell{% if bulk_available %} with-selection{% endif %}">
+                                    {% if bulk_available %}
+                                        <label title="Выбрать все доступные товары на странице">
+                                            <input type="checkbox" id="select-discount-rows" aria-label="Выбрать все доступные товары на странице">
+                                        </label>
+                                    {% endif %}
+                                    <span>Артикул и ID</span>
+                                </div>
+                            </th>
+                            {% for key, label in [('name', 'Товар'), ('category', 'Категория Ozon'), ('brand', 'Бренд'), ('state', 'Статус'), ('old_price', 'Текущие цены')] %}
+                                {% if key == 'category' %}
+                                    <th scope="col" class="stock-cell" title="Доступно для заказа суммарно, за вычетом резерва"{% if not batch and view.sort == 'stock' %} aria-sort="{{ 'ascending' if view.direction == 'asc' else 'descending' }}"{% endif %}>
+                                        <div class="column-title">Остаток, шт.{% if not batch %}{{ filters.sort_button('stock', 'Остаток', true) }}{% endif %}</div>
+                                    </th>
+                                {% endif %}
+                                {% if key == 'old_price' %}<th scope="col" class="rrp-cell">РРЦ цена</th>{% endif %}
+                                <th scope="col"{% if key == 'name' %} class="pinned-product"{% endif %}{% if not batch and view.sort == key %} aria-sort="{{ 'ascending' if view.direction == 'asc' else 'descending' }}"{% endif %}>
+                                    <div class="column-title">{{ label }}{% if not batch %}{{ filters.sort_button(key, 'Зачёркнутая цена' if key == 'old_price' else label, key == 'old_price') }}{% endif %}</div>
+                                </th>
+                            {% endfor %}
+                            <th scope="col" title="Оценка по тарифам Ozon до учёта софинансирования">Затраты</th>
+                            <th scope="col" class="payout-cell" title="Оценка после комиссии, эквайринга и доступной логистики Ozon">К выплате</th>
+                            <th scope="col" title="Доля выплаты от РРЦ. Для фильтра и сортировки используется нижняя граница по текущей цене."
+                                {% if not batch and view.sort == 'payout_rrp' %} aria-sort="{{ 'ascending' if view.direction == 'asc' else 'descending' }}"{% endif %}>
+                                <div class="column-title"><span>К перечислению<br>от РРЦ, %</span>{% if not batch %}{{ filters.sort_button('payout_rrp', 'К перечислению от РРЦ', true) }}{% endif %}</div>
+                            </th>
+                            <th scope="col">Новые цены</th>
+                            <th scope="col">Скидка, %</th>
+                            <th scope="col"{% if not batch and view.sort == 'discount' %} aria-sort="{{ 'ascending' if view.direction == 'asc' else 'descending' }}"{% endif %}>
+                                <div class="column-title"><span>Итоговая скидка</span>{% if not batch %}{{ filters.sort_button('discount', 'Итоговая скидка', true) }}{% endif %}</div>
+                            </th>
+                            <th scope="col">Бустинг</th>
+                            <th scope="col">Акции</th>
+                        </tr>
+                        {% if not batch %}
+                            <tr class="column-filters">
+                                <td class="pinned-code">{{ filters.text_filter('article', 'Артикул', 'Артикул…') }}</td>
+                                <td class="pinned-product">{{ filters.text_filter('name', 'Наименование товара') }}</td>
+                                <td>{{ filters.numeric_filter('stock', 'шт.') }}</td>
+                                <td>{{ filters.choice_filter('category', 'Категория Ozon', 'Фильтр по категории Ozon', 'Все категории', 'category', 'category_exact', category_options) }}</td>
+                                <td>{{ filters.choice_filter('brand', 'Бренд', 'Фильтр по бренду', 'Все бренды', 'brand_text', 'brand', brand_options) }}</td>
+                                <td>{{ filters.status_filter() }}</td>
+                                <td></td>
+                                <td>{{ filters.numeric_filter('old_price', '₽') }}</td>
+                                <td></td>
+                                <td>
+                                    <select class="payout-scheme-select" name="payout_scheme" form="catalog-filter" aria-label="Схема для расчёта выплаты" title="Схема для обеих колонок выплат">
+                                        <option value="">Схема: авто</option>
+                                        {% for key, label in payout_schemes.items() %}
+                                            <option value="{{ key }}"{% if view.payout_scheme == key %} selected{% endif %}>{{ label }}</option>
+                                        {% endfor %}
+                                        <option value="compare"{% if view.compare_payouts %} selected{% endif %}>Сравнить все</option>
+                                    </select>
+                                </td>
+                                <td>{{ filters.numeric_filter('payout_rrp', '%', 'По нижней границе основной схемы при текущей цене.' if view.compare_payouts else 'По нижней границе выплаты при текущей цене.') }}</td>
+                                <td></td><td></td>
+                                <td>{{ filters.numeric_filter('discount', '%') }}</td>
+                                <td></td><td></td>
+                            </tr>
+                        {% endif %}
+                    </thead>
+                    <tbody>
+                        {% for item in rows %}
+                            {% set name = item.name or item.offer_id or item.product_id %}
+                            {% set summary = summaries[item.product_id] %}
+                            {% set costs = sale_costs.get(item.product_id) %}
+                            {% set rrp = rrp_prices[item.product_id] %}
+                            {% set payout_scheme = costs.payout_scheme if costs else none %}
+                            {% set rates = costs.rrp_ranges[payout_scheme.name] if payout_scheme else none %}
+                            {% set change = batch_changes[item.product_id] if batch else none %}
+                            {% set promotion = change.get('promotion') if change else none %}
+                            {% set leave_all = promotion and promotion.intent == 'leave_all' %}
+                            {% set result = batch_results.get(item.product_id | string) if batch else none %}
+                            {% set can_edit = item.product_id in editable_ids %}
+                            {% set can_discount = can_edit and item.is_discounted == 0 and item.old_price | float > 0 %}
+                            {% set input_values = entered.get(item.product_id, {}) %}
+                            {% set old_value = item.old_price if item.old_price | float > 0 else none %}
+                            {% set min_value = item.min_price if item.min_price | float > 0 else none %}
+                            {% set boost = summary.boost if not summary.stale else none %}
+                            {% set target = summary.target if can_edit and item.is_discounted == 0 and not summary.stale else none %}
+                            <tr id="product-{{ item.product_id }}" class="pricing-row{% if item.is_discounted %} markdown-row{% endif %}"
+                                data-old-price="{{ old_value or '' }}" data-rrp-price="{{ rrp or '' }}" data-current-price="{{ item.price or '' }}" data-currency="{{ item.currency or '' }}"
+                                {% if rates %}data-payout-rrp-low="{{ rates[0] }}" data-payout-scheme="{{ payout_scheme.name }}" data-current-min-price="{{ min_value or '' }}"{% endif %}
+                                data-markdown="{{ 'true' if item.is_discounted else 'false' }}" data-promo-offers='{{ summary.forecast | tojson }}'
+                                {% if costs and costs.primary %}data-cost-model='{{ costs.forecast | tojson }}' data-cost-primary="{{ costs.primary.name }}"{% endif %}
+                                data-mode="{{ 'preview' if batch and batch.state == 'draft' else 'result' if batch else 'edit' }}"
+                                {% if change %}data-planned-price="{{ change.new_price or '' }}"{% endif %}
+                                {% if leave_all %}data-planned-choice="leave_all"{% endif %}>
+                                <td class="pinned-code">
+                                    <div class="article-cell{% if bulk_available %} with-selection{% endif %}">
+                                        {% if bulk_available %}
+                                            <div>
+                                                {% if can_discount %}
+                                                    <label><input type="checkbox" class="discount-row-choice" aria-label="Выбрать {{ name }}"></label>
+                                                {% endif %}
+                                            </div>
+                                        {% endif %}
+                                        <div>
+                                            <strong>{{ item.offer_id or '—' }}</strong>
+                                            <span class="product-id">ID {{ item.product_id }}</span>
+                                        </div>
+                                    </div>
+                                </td>
+                                <th scope="row" class="pinned-product">
+                                    {{ name }}
+                                    {% if item.is_discounted %}<span class="markdown-label">Уценка FBS</span>{% endif %}
+                                    <div class="product-links">
+                                        {% if item.site_url %}
+                                            {% call product_link(item.site_url, 'На сайт', name) %}
+                                                <span class="product-link-icon product-link-site" aria-hidden="true"></span>
+                                            {% endcall %}
+                                        {% endif %}
+                                        {% if item.sku %}
+                                            {% call product_link('https://www.ozon.ru/product/' ~ item.sku ~ '/', 'Карточка Ozon', name) %}
+                                                <span class="product-link-icon product-link-card" aria-hidden="true"></span>
+                                            {% endcall %}
+                                        {% endif %}
+                                        {% call product_link('https://seller.ozon.ru/app/prices/manager/' ~ item.product_id ~ '/prices', 'Изменить цену в Ozon Seller', name) %}
+                                            <span class="product-link-edit" aria-hidden="true">✎</span>
+                                        {% endcall %}
+                                    </div>
+                                </th>
+                                <td class="stock-cell">{{ item.stock_total if item.stock_total is not none else '—' }}</td>
+                                <td>{{ item.category_name or '—' }}</td>
+                                <td>{{ item.brand or '—' }}</td>
+                                <td class="product-status">
+                                    {% if item.archived %}<span class="status">В архиве</span>
+                                    {% elif item.status_name %}
+                                        <span class="status{% if item.status_name == 'Продаётся' %} ok{% elif item.status_description and item.status_name != 'Готов к продаже' %} warning{% endif %}">{{ item.status_name }}</span>
+                                        {% if item.status_description %}<small>{{ item.status_description }}</small>{% endif %}
+                                    {% else %}—{% endif %}
+                                </td>
+                                <td class="rrp-cell">{{ rrp | price(item.currency) }}</td>
+                                <td class="price-stack current-prices">
+                                    <div><span>Предельная</span><strong>{{ item.price | price(item.currency) }}</strong></div>
+                                    <div><span title="Ограничение для акций и стратегий">Ограничение</span><strong>{{ min_value | price(item.currency) }}</strong></div>
+                                    <div><span title="Зачёркнутая цена из XML-фида">Зачёркнутая</span><strong{% if not old_value %} title="Для артикула нет подходящей цены в XML-фиде"{% endif %}>{{ old_value | price(item.currency) }}</strong></div>
+                                </td>
+                                <td class="product-costs">
+                                    {% if costs and costs.primary %}
+                                        <button type="button" class="cost-toggle" aria-expanded="false" aria-controls="costs-{{ item.product_id }}"
+                                                aria-label="Разбивка затрат · {{ name }}">
+                                            <strong data-cost-value="total">≈ {{ costs.primary.total_low | cost_range(costs.primary.total_high, item.currency) }}</strong>
+                                            <small>{{ costs.primary.name }} · {{ 'часть затрат' if costs.primary.partial else 'по тарифу' }}</small>
+                                        </button>
+                                    {% elif costs and costs.stale %}
+                                        <small>Обновите товары для расчёта</small>
+                                    {% else %}—{% endif %}
+                                </td>
+                                <td class="payout-cell">
+                                    {% if view.compare_payouts %}
+                                        {{ compare_payouts(costs, 'payout', item.currency) }}
+                                        {% if costs and costs.primary %}<small class="payout-scenario" hidden>По новой цене</small>{% endif %}
+                                    {% elif payout_scheme and not payout_scheme.partial %}
+                                        <output class="payout-value" data-cost-value="payout" data-cost-scheme="{{ payout_scheme.name }}">≈ {{ payout_scheme.payout_low | cost_range(payout_scheme.payout_high, item.currency) }}</output>
+                                        <small>{{ payout_scheme.name }}{% if payout_scheme.name == 'realFBS' %} · без доставки продавца{% endif %}</small>
+                                        <small class="payout-scenario" hidden>По новой цене</small>
+                                    {% elif costs and costs.stale %}
+                                        <small>Обновите товары для расчёта</small>
+                                    {% elif costs and (payout_scheme or view.payout_scheme) %}
+                                        <span title="По этой схеме не хватает тарифов для оценки выплаты">—</span>
+                                    {% else %}—{% endif %}
+                                </td>
+                                <td class="payout-rrp-cell">
+                                    {% if view.compare_payouts %}
+                                        {{ compare_payouts(costs, 'payout_rrp', '%') }}
+                                    {% elif rates %}
+                                        <output class="payout-rrp-value" data-cost-value="payout_rrp" data-cost-scheme="{{ payout_scheme.name }}">≈ {{ rates[0] | cost_range(rates[1], '%') }}</output>
+                                    {% else %}—{% endif %}
+                                </td>
+                                <td class="price-stack row-editor">
+                                    {% if can_edit %}
+                                        <input type="hidden" name="product_ids" value="{{ item.product_id }}" form="price-review">
+                                        <input type="hidden" name="discount_modes" value="{{ 'true' if item.is_discounted else 'false' }}" form="price-review">
+                                    {% endif %}
+                                    <div>
+                                        <span>Предельная</span>
+                                        {% if can_edit and not item.is_discounted %}
+                                            <input class="price-input" name="new_prices" type="text" inputmode="decimal" maxlength="32" form="price-review"
+                                                   aria-label="Новая предельная цена · {{ name }}" value="{{ input_values.get('price', '') }}" autocomplete="off">
+                                        {% else %}<strong>{{ (change.new_price if change else none) | price(item.currency) }}</strong>{% endif %}
+                                    </div>
+                                    <div>
+                                        <span title="Ограничение для акций и стратегий">Ограничение</span>
+                                        {% if can_edit and not item.is_discounted %}
+                                            <input class="price-input min-price-input" name="new_min_prices" inputmode="decimal" maxlength="15" form="price-review"
+                                                   aria-label="Новое ограничение · {{ name }}" value="{{ input_values.get('min', '') }}" autocomplete="off">
+                                        {% else %}
+                                            <strong>{{ (change.get('new_min_price') if change else none) | price(item.currency) }}</strong>
+                                            {% if can_edit %}<input type="hidden" name="new_min_prices" value="" form="price-review">{% endif %}
+                                        {% endif %}
+                                    </div>
+                                    <div><span>Зачёркнутая</span><strong>{{ old_value | price(item.currency) }}</strong></div>
+                                    {% if result %}
+                                        <span class="status {{ 'ok' if result.status in ('updated', 'already') else 'warning' }}">{{ {'updated': 'Подтверждено Ozon', 'already': 'Уже установлено', 'partial': 'Цены выставлены, выход частичный', 'rejected': 'Отклонено', 'skipped': 'Пропущено', 'unknown': 'Исход неизвестен'}.get(result.status, result.status) }}</span>
+                                        {% for note in result.notes %}<small>{{ note }}</small>{% endfor %}
+                                    {% elif batch and batch.state == 'interrupted' %}<small>Исход неизвестен</small>{% endif %}
+                                </td>
+                                <td class="edit-discount">
+                                    {% if can_discount %}
+                                        <input class="percent-input" name="percentages" inputmode="decimal" maxlength="8" form="price-review"
+                                               aria-label="Скидка от зачёркнутой цены · {{ name }}" value="{{ input_values.get('percent', '') }}" autocomplete="off">
+                                    {% elif change and change.get('percent_from_old') %}{{ change.percent_from_old | replace('.', ',') }}%
+                                    {% elif change and change.get('discount_percent') is not none %}Уценка {{ change.discount_percent }}%
+                                    {% elif can_edit and item.is_discounted %}
+                                        <label class="markdown-percent-label">Уценка, %
+                                            <input class="percent-input" name="new_prices" inputmode="numeric" maxlength="3" form="price-review"
+                                                   aria-label="Уценка FBS · {{ name }}" value="{{ input_values.get('price', '') }}" autocomplete="off">
+                                        </label>
+                                    {% else %}—{% endif %}
+                                    {% if can_edit and not can_discount %}<input type="hidden" name="percentages" value="" form="price-review">{% endif %}
+                                </td>
+                                <td class="effective-discount"><output class="calculated-discount">—</output></td>
+                                <td class="boost-cell">
+                                    {% if boost %}<span class="boost-current">{{ boost.current_boost | replace('.', ',') }}%</span><small>сейчас</small>{% endif %}
+                                    <span class="boost-forecast" hidden></span>
+                                    {% if target %}
+                                        <button type="button" class="boost-target" data-price="{{ target.max_boost_price }}"
+                                                title="Подставить цену для выбранного буста">{{ target.max_boost | replace('.', ',') }}%<small>{{ target.max_boost_price | price(item.currency) }}</small></button>
+                                    {% elif not boost %}<span class="boost-empty">—</span>{% endif %}
+                                </td>
+                                <td class="catalog-promos">
+                                    {% if leave_all %}
+                                        <span class="promotion-change">{{ 'Выход запланирован' if batch.state == 'draft' else 'Запрос на выход' }}</span>
+                                    {% elif promotion %}
+                                        <span class="promotion-change">{{ {'join': 'Вход', 'leave': 'Выход', 'adjust': 'Участие'}[promotion.intent] }} · {{ promotion.promo.title }}</span>
+                                        {% if promotion.plan.stock and promotion.intent != 'leave' %}<small>Количество для акции {{ promotion.plan.stock }}</small>{% endif %}
+                                    {% endif %}
+                                    {% set visible_actions = promotion.actions if leave_all else summary.participating %}
+                                    {% if visible_actions and (leave_all or not summary.stale) %}
+                                        <details class="promo-details">
+                                            <summary>Акции · {{ visible_actions | length }}</summary>
+                                            <ul>{% for entry in visible_actions %}<li>{{ entry.title }}</li>{% endfor %}</ul>
+                                        </details>
+                                    {% elif leave_all and batch.state == 'draft' %}<small>Участие проверим в Ozon</small>
+                                    {% elif summary.stale %}<small>Обновите акции</small>
+                                    {% elif not promo_at %}<small>Акции не загружены</small>
+                                    {% else %}<small>Без участия</small>{% endif %}
+                                    {% if can_edit %}
+                                        {% set exit_selected = can_discount and input_values.get('choice') == 'leave_all' %}
+                                        <input type="hidden" name="promo_choices" value="{{ 'leave_all' if exit_selected else 'price' }}" form="price-review">
+                                        {% if can_discount %}
+                                            <button type="button" class="promo-exit" hidden title="Подставить зачёркнутую цену и подготовить выход из всех акций товара">Выйти из всех</button>
+                                        {% endif %}
+                                    {% endif %}
+                                    {% if summary.exit_warning and not summary.stale and (can_discount or (leave_all and batch.state == 'draft')) %}
+                                        <details class="promo-details promo-exit-reason"{% if not leave_all %} hidden{% endif %}>
+                                            <summary>Акция может остаться</summary>
+                                            <small>{{ summary.exit_warning }}</small>
+                                        </details>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% if costs and costs.primary %}{% include "sale_costs.html" %}{% endif %}
+                        {% else %}
+                            <tr><td colspan="16" class="filter-empty">По этим условиям товаров нет. Измените условия или сбросьте фильтры.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if not batch %}<div class="catalog-footer">
+                <span>{% if rows %}{{ (page - 1) * page_size + 1 }}–{{ (page - 1) * page_size + rows | length }} из {{ count }}{% else %}0 товаров{% endif %}</span>
+                <label class="catalog-page-size">На странице
+                    <select id="catalog-page-size">
+                        {% for size in page_sizes %}
+                            <option value="{{ size }}"{% if view.page_size == size %} selected{% endif %}>{{ 'Показать все' if size == 'all' else size }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                {% if pages > 1 %}
+                    <nav class="pagination" aria-label="Страницы товаров">
+                        {% if page > 1 %}<a href="{{ catalog_url(page - 1, status, only_discounted, q, view_query) }}">Назад</a>{% endif %}
+                        <span>Страница {{ page }} из {{ pages }}</span>
+                        {% if page < pages %}<a href="{{ catalog_url(page + 1, status, only_discounted, q, view_query) }}">Далее</a>{% endif %}
+                    </nav>
+                {% endif %}
+            </div>{% endif %}
+        </section>
+    {% else %}
+        <section class="catalog-empty" aria-labelledby="catalog-empty-title">
+            {% if not connected %}
+                <h2 id="catalog-empty-title">Подключите кабинет Ozon</h2>
+                <p>Сохраните API-ключ в <a href="/settings">настройках</a>, чтобы загрузить товары и цены.</p>
+            {% else %}
+                <h2 id="catalog-empty-title">Товары ещё не загружены</h2>
+                <p>Запустите загрузку, чтобы получить каталог и текущие цены из Ozon.</p>
+            {% endif %}
+        </section>
+    {% endif %}
+{% endblock %}

@@ -1,0 +1,47 @@
+<tr id="costs-{{ item.product_id }}" class="cost-breakdown" hidden>
+    <td colspan="16">
+        <div class="cost-breakdown-panel">
+            <header class="cost-breakdown-heading">
+                <strong>Затраты на одну продажу · {{ item.offer_id }}</strong>
+                <span>Цена продавца для расчёта <span data-cost-value="base">{{ costs.base | price(item.currency) }}</span></span>
+            </header>
+            <div class="cost-schemes">
+                {% for scheme in costs.schemes %}
+                    {% set scheme_rates = costs.rrp_ranges[scheme.name] %}
+                    <section class="cost-scheme" data-scheme="{{ scheme.name }}" aria-label="{{ scheme.name }}">
+                        <h3>{{ scheme.name }}</h3>
+                        <dl class="cost-lines">
+                            {% for line in scheme.lines %}
+                                <dt>{{ line.label }}{% if line.rate is not none %} · {{ line.rate | replace('.', ',') }}%{% endif %}</dt>
+                                <dd{% if line.forecast_field %} data-cost-value="{{ line.forecast_field }}"{% endif %}>{{ line.low | cost_range(line.high, item.currency) }}</dd>
+                            {% endfor %}
+                            <dt class="cost-total">{{ 'Известные затраты' if scheme.partial else 'Оценка за продажу' }}</dt>
+                            <dd class="cost-total" data-cost-value="total">≈ {{ scheme.total_low | cost_range(scheme.total_high, item.currency) }}</dd>
+                            {% if not scheme.partial %}
+                                <dt class="cost-total">К выплате</dt>
+                                <dd class="cost-total" data-cost-value="payout">≈ {{ scheme.payout_low | cost_range(scheme.payout_high, item.currency) }}</dd>
+                            {% endif %}
+                            <dt>К перечислению от РРЦ, %</dt>
+                            <dd{% if scheme_rates %} data-cost-value="payout_rrp"{% endif %}>{% if scheme_rates %}≈ {{ scheme_rates[0] | cost_range(scheme_rates[1], '%') }}{% else %}—{% endif %}</dd>
+                            {% if scheme.return_cost is not none %}
+                                <dt>Логистика при возврате</dt>
+                                <dd>{{ scheme.return_cost | price(item.currency) }}</dd>
+                            {% endif %}
+                        </dl>
+                        {% if scheme.name == 'realFBS' %}<p class="cost-note">Доставка и возвраты по тарифу перевозчика продавца.</p>{% endif %}
+                    </section>
+                {% endfor %}
+            </div>
+            <p class="cost-note">
+                Эквайринг указан по максимальной сумме из API. Обработка FBS — для отправления с одним товаром.
+                В прогнозе скидку за счёт Ozon считаем покрытой площадкой и используем цену продавца.
+                Фактическая компенсация и удержания определяются по заказу.
+            </p>
+            <p class="cost-note payout-scenario" hidden>При новой цене используем последнюю ставку комиссии и тарифы логистики. Эквайринг пересчитываем пропорционально цене.</p>
+            <p class="cost-note">
+                Хранение и поставки FBO, продвижение, платные услуги и надбавки зависят от операций продавца.
+                <a href="https://seller.ozon.ru/media/beginners/za-chto-platyat-prodavcy-na-ozon/">Как Ozon считает расходы</a>
+            </p>
+        </div>
+    </td>
+</tr>
