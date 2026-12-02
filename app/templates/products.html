@@ -26,6 +26,35 @@
     </div>
 {% endmacro %}
 {% block head %}<script src="/static/products.js?v={{ static_versions['products.js'] }}" defer></script>{% endblock %}
+{% block sidebar_footer %}
+    {% if connected and not batch %}
+        <section class="sync-panel" aria-labelledby="sync-panel-heading">
+            <h2 id="sync-panel-heading">Обновление</h2>
+            <dl class="sync-dates">
+                {% for label, date in [('Товары', synced_at), ('Акции', promo_at), ('Фид цен', feed.synced_at if feed else none)] %}
+                    <div>
+                        <dt>{{ label }}</dt>
+                        <dd>
+                            {% if date %}<time datetime="{{ date }}">{{ date | moscow_date }}</time>
+                            {% elif label == 'Фид цен' %}<a href="/settings#price-feed">Подключить</a>
+                            {% else %}—{% endif %}
+                        </dd>
+                    </div>
+                {% endfor %}
+            </dl>
+            <form action="/products/sync" method="post" data-pending="Обновляем данные из Ozon…">
+                <input type="hidden" name="status" value="{{ status }}">
+                <input type="hidden" name="only_discounted" value="{{ 'true' if only_discounted else 'false' }}">
+                <input type="hidden" name="q" value="{{ q }}">
+                <input type="hidden" name="view_query" value="{{ view_query }}">
+                <button type="submit" class="sync-button" aria-label="{{ 'Обновить товары и акции' if synced_at else 'Загрузить товары из Ozon' }}">
+                    <span aria-hidden="true">↻</span> {{ 'Обновить' if synced_at else 'Загрузить' }}
+                </button>
+                <p class="sync-panel-progress" role="status" data-sync-progress></p>
+            </form>
+        </section>
+    {% endif %}
+{% endblock %}
 {% block content %}
     <header class="catalog-heading">
         <div>
@@ -45,26 +74,8 @@
             </div>
             {% if batch and batch.submitted_at %}
                 <p class="catalog-meta">Отправлено <time datetime="{{ batch.submitted_at }}">{{ batch.submitted_at | moscow_date }}</time></p>
-            {% elif synced_at and not batch %}
-                <p class="catalog-meta">
-                    <span>Товары <time datetime="{{ synced_at }}">{{ synced_at | moscow_date }}</time></span>
-                    {% if promo_at %}<span>Акции <time datetime="{{ promo_at }}">{{ promo_at | moscow_date }}</time></span>{% endif %}
-                    {% if feed %}<span>Фид цен <time datetime="{{ feed.synced_at }}">{{ feed.synced_at | moscow_date }}</time></span>
-                    {% else %}<a href="/settings#price-feed">Подключить фид зачёркнутых цен</a>{% endif %}
-                </p>
             {% endif %}
         </div>
-        {% if connected and not batch %}
-            <div class="catalog-actions">
-                <form action="/products/sync" method="post" data-pending="Загружаем товары, цены и акции из Ozon…">
-                    <input type="hidden" name="status" value="{{ status }}">
-                    <input type="hidden" name="only_discounted" value="{{ 'true' if only_discounted else 'false' }}">
-                    <input type="hidden" name="q" value="{{ q }}">
-                    <input type="hidden" name="view_query" value="{{ view_query }}">
-                    <button type="submit" class="{{ 'secondary' if synced_at else 'primary' }}"><span class="refresh-icon" aria-hidden="true">↻</span>{{ 'Обновить товары и акции' if synced_at else 'Загрузить из Ozon' }}</button>
-                </form>
-            </div>
-        {% endif %}
     </header>
     <p class="sync-progress" role="status" id="sync-progress"></p>
     {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}

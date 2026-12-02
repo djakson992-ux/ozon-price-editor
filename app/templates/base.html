@@ -19,6 +19,7 @@
             <a href="/history"{% if active == 'history' %} aria-current="page"{% endif %}><span class="nav-icon nav-history" aria-hidden="true">◷</span>История</a>
             <a href="/settings"{% if active == 'settings' %} aria-current="page"{% endif %}><span class="nav-icon nav-settings" aria-hidden="true">⚙</span>Настройки</a>
         </nav>
+        {% block sidebar_footer %}{% endblock %}
     </aside>
     <main id="main-content" class="{{ 'settings-main' if active == 'settings' else 'catalog-main' }}" tabindex="-1">
         {% block content %}{% endblock %}

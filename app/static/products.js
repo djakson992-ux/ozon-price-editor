@@ -1,6 +1,6 @@
-const progress = document.querySelector("#sync-progress");
 for (const form of document.querySelectorAll("form[data-pending]")) {
     const button = form.querySelector("button");
+    const progress = form.querySelector("[data-sync-progress]") || document.querySelector("#sync-progress");
 
     form.addEventListener("submit", () => {
         button.disabled = true;
