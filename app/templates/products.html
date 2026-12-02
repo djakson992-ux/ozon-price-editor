@@ -27,7 +27,7 @@
 {% endmacro %}
 {% block head %}<script src="/static/products.js?v={{ static_versions['products.js'] }}" defer></script>{% endblock %}
 {% block sidebar_footer %}
-    {% if connected and not batch %}
+    {% if connected and not batch and not request.state.demo %}
         <section class="sync-panel" aria-labelledby="sync-panel-heading">
             <h2 id="sync-panel-heading">Обновление</h2>
             <dl class="sync-dates">
@@ -99,15 +99,15 @@
             {% if (batch.state == 'draft' and not obsolete) or batch.state == 'sending' %}
             <div class="price-toolbar">
                 {% if batch.state == 'draft' and not obsolete %}
-                    <form method="post" action="/products/prices/{{ batch.id }}/confirm{% if history_page %}?history_page={{ history_page }}{% endif %}" data-pending="Отправляем изменения в Ozon…">
-                        <button type="submit">{{ 'Подтвердить возврат' if restore_from else 'Отправить в Ozon' }} · {{ batch_changes | length }}</button>
+                    <form method="post" action="/products/prices/{{ batch.id }}/confirm{% if history_page %}?history_page={{ history_page }}{% endif %}" data-pending="{{ 'Сохраняем демо-цены…' if request.state.demo else 'Отправляем изменения в Ozon…' }}">
+                        <button type="submit">{{ 'Подтвердить возврат' if restore_from else 'Сохранить демо-цены' if request.state.demo else 'Отправить в Ozon' }} · {{ batch_changes | length }}</button>
                     </form>
                 {% elif batch.state == 'sending' %}<a class="history-result-link" href="{{ '/history/' ~ batch.id ~ '?page=' ~ history_page if history_page else '/products?batch=' ~ batch.id }}">Проверить результат</a>{% endif %}
             </div>
             {% endif %}
             {% if obsolete %}<p class="error">Правила изменения цен обновились. Введите изменения заново.</p>{% endif %}
             {% if batch.state == 'draft' and not obsolete %}
-                <p class="catalog-meta">{{ 'После подтверждения отправим в Ozon предельную цену и ограничение из исходной отправки.' if restore_from else 'Проверьте цены и запланированный выход из акций.' }}</p>
+                <p class="catalog-meta">{{ 'После подтверждения цены восстановятся в демо-каталоге.' if restore_from and request.state.demo else 'После подтверждения отправим в Ozon предельную цену и ограничение из исходной отправки.' if restore_from else 'Проверьте цены и запланированный выход из акций.' }}</p>
             {% endif %}
             {% if batch.state == 'interrupted' %}<p class="error">Отправка прервалась. Сверьте товары в Ozon перед новой попыткой.</p>{% endif %}
             {% if restorable_ids %}
@@ -364,9 +364,11 @@
                                                         <span class="product-link-icon product-link-card" aria-hidden="true"></span>
                                                     {% endcall %}
                                                 {% endif %}
-                                                {% call product_link('https://seller.ozon.ru/app/prices/manager/' ~ item.product_id ~ '/prices', 'Изменить цену в Ozon Seller', name) %}
-                                                    <span class="product-link-edit" aria-hidden="true">✎</span>
-                                                {% endcall %}
+                                                {% if not request.state.demo %}
+                                                    {% call product_link('https://seller.ozon.ru/app/prices/manager/' ~ item.product_id ~ '/prices', 'Изменить цену в Ozon Seller', name) %}
+                                                        <span class="product-link-edit" aria-hidden="true">✎</span>
+                                                    {% endcall %}
+                                                {% endif %}
                                             </div>
                                         </div>
                                     </div>
@@ -401,7 +403,7 @@
                                         <div><span>Предельная</span><strong{% if after_price and after_price is not same_amount(change.previous_price) %} class="changed-price"{% endif %}>{{ after_price | price(change.currency) }}</strong></div>
                                         <div><span>Ограничение</span><strong{% if after_minimum and after_minimum is not same_amount(change.get('previous_min_price')) %} class="changed-price"{% endif %}>{{ after_minimum | price(change.currency) }}</strong></div>
                                         {% if result %}
-                                            <span class="status {{ 'ok' if result.status in ('updated', 'already') else 'warning' }}">{{ {'updated': 'Подтверждено Ozon', 'already': 'Уже установлено', 'partial': 'Цены выставлены, выход частичный', 'rejected': 'Отклонено', 'skipped': 'Пропущено', 'unknown': 'Исход неизвестен'}.get(result.status, result.status) }}</span>
+                                            <span class="status {{ 'ok' if result.status in ('updated', 'already') else 'warning' }}">{{ {'updated': 'Сохранено в демо' if request.state.demo else 'Подтверждено Ozon', 'already': 'Уже установлено', 'partial': 'Цены выставлены, выход частичный', 'rejected': 'Отклонено', 'skipped': 'Пропущено', 'unknown': 'Исход неизвестен'}.get(result.status, result.status) }}</span>
                                             {% for note in result.notes %}<small>{{ note }}</small>{% endfor %}
                                         {% elif batch.state == 'interrupted' %}<small>Исход неизвестен</small>
                                         {% elif batch.state == 'sending' %}<small>Ожидаем результат</small>{% endif %}
@@ -499,7 +501,7 @@
                                             <summary>Акции · {{ visible_actions | length }}</summary>
                                             <ul>{% for entry in visible_actions %}<li>{{ entry.title }}</li>{% endfor %}</ul>
                                         </details>
-                                    {% elif leave_all and batch.state == 'draft' %}<small>Участие проверим в Ozon</small>
+                                    {% elif leave_all and batch.state == 'draft' %}<small>{{ 'Выход из демо-акции' if request.state.demo else 'Участие проверим в Ozon' }}</small>
                                     {% elif summary.stale %}<small>Обновите акции</small>
                                     {% elif not promo_at %}<small>Акции не загружены</small>
                                     {% else %}<small>Без участия</small>{% endif %}

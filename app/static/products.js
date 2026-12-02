@@ -46,7 +46,7 @@ function placeTablePopover(panel, trigger) {
 const filterForm = document.querySelector("#catalog-filter");
 if (filterForm) {
     const account = filterForm.closest(".catalog").dataset.account;
-    if (account && !location.hash) {
+    if (account && !location.hash && location.pathname === new URL(filterForm.action).pathname) {
         const key = `ozon-price-editor:catalog-view:${account}`;
         try {
             const saved = localStorage.getItem(key);

@@ -16,15 +16,17 @@ def password_digest(password: str, salt: bytes) -> bytes:
 
 
 class LoginSessions:
-    def __init__(self, username: str, verifier: str):
-        salt, _, digest = verifier.partition(":")
+    def __init__(self, username: str | None = None, verifier: str | None = None):
+        salt, _, digest = (verifier or "").partition(":")
         self.salt = bytes.fromhex(salt)
         self.digest = bytes.fromhex(digest)
-        if not username or len(self.salt) != 16 or len(self.digest) != 64:
+        if (username is not None or verifier is not None) and (
+            not username or len(self.salt) != 16 or len(self.digest) != 64
+        ):
             raise ValueError("Configure both the Ozon Editor login and a valid password verifier.")
-        self.username = username.encode()
+        self.username = (username or "").encode()
         self.lock = Lock()
-        self.sessions: dict[str, float] = {}
+        self.sessions: dict[str, tuple[float, bool]] = {}
         self.attempts: deque[tuple[float, str]] = deque()
 
     def allow_attempt(self, address: str) -> bool:
@@ -42,17 +44,18 @@ class LoginSessions:
         password_ok = compare_digest(password_digest(password, self.salt), self.digest)
         return username_ok and password_ok
 
-    def start(self) -> str:
+    def start(self, *, demo: bool = False) -> str:
         token = token_urlsafe(32)
         now = monotonic()
         with self.lock:
-            self.sessions = {key: expires for key, expires in self.sessions.items() if expires > now}
-            self.sessions[token] = now + SESSION_LIFETIME
+            self.sessions = {key: session for key, session in self.sessions.items() if session[0] > now}
+            self.sessions[token] = now + SESSION_LIFETIME, demo
         return token
 
-    def valid(self, token: str) -> bool:
+    def demo_mode(self, token: str) -> bool | None:
         with self.lock:
-            return self.sessions.get(token, 0) > monotonic()
+            session = self.sessions.get(token)
+            return session[1] if session and session[0] > monotonic() else None
 
     def end(self, token: str) -> None:
         with self.lock:

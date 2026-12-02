@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -330,18 +331,23 @@ class SettingsStore:
                             counts[status] += count
         return counts
 
-    def save_catalog(self, client_id: str, encrypted_key: bytes, products: list[Product]) -> bool:
+    def save_catalog(
+        self, client_id: str, encrypted_key: bytes, products: list[Product], *, preserve_existing: bool = False,
+    ) -> bool:
         with closing(self.connect()) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
             account = connection.execute("SELECT client_id, encrypted_key FROM ozon_settings WHERE id = 1").fetchone()
             if account is None or account["client_id"] != client_id or account["encrypted_key"] != encrypted_key:
                 return False
-            connection.execute("DELETE FROM ozon_products WHERE client_id = ?", (client_id,))
-            connection.executemany("""
+            if not preserve_existing:
+                connection.execute("DELETE FROM ozon_products WHERE client_id = ?", (client_id,))
+            on_conflict = "ON CONFLICT(client_id, product_id) DO NOTHING" if preserve_existing else ""
+            connection.executemany(f"""
                 INSERT INTO ozon_products (client_id, product_id, offer_id, archived, name, price, promotion_price,
                     currency, is_discounted, status_name, status_description, status_flags, min_price,
                     category_name, brand, stock_total, sale_costs, sku, image_url, storefront_price)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                {on_conflict}
             """, (
                 (client_id, item.product_id, item.offer_id, item.archived, item.name, item.price, item.promotion_price,
                  item.currency, item.is_discounted, item.status_name, item.status_description, item.status_flags,
@@ -402,7 +408,10 @@ class SettingsStore:
                 RETURNING *
             """, (datetime.now(timezone.utc).isoformat(), batch_id, client_id, client_id, encrypted_key)).fetchone()
 
-    def finish_prices(self, batch_id: str, client_id: str, changes: list[PriceChange], results: dict[int, PriceResult]) -> None:
+    def finish_prices(
+        self, batch_id: str, client_id: str, changes: list[PriceChange], results: dict[int, PriceResult],
+        *, refresh_snapshot: Callable[[sqlite3.Connection], None] | None = None,
+    ) -> None:
         with closing(self.connect()) as connection, connection:
             cursor = connection.execute("""
                 UPDATE ozon_price_batches SET state = 'finished', results = ? WHERE id = ? AND state = 'sending'
@@ -421,6 +430,8 @@ class SettingsStore:
                     (client_id, item.product_id) for item in changes
                     if results[item.product_id].status in {"updated", "already", "unknown"}
                 ))
+                if refresh_snapshot is not None:
+                    refresh_snapshot(connection)
 
     def recover_price_batches(self) -> None:
         with closing(self.connect()) as connection, connection:

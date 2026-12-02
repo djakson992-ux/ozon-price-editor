@@ -22,11 +22,16 @@
                 <form action="/logout" method="post">
                     <button class="sidebar-logout" type="submit">Выйти</button>
                 </form>
+            {% elif request.state.local_mode_switch %}
+                <a href="/login">Демо-режим</a>
             {% endif %}
         </nav>
         {% block sidebar_footer %}{% endblock %}
     </aside>
     <main id="main-content" class="{{ 'settings-main' if active == 'settings' else 'catalog-main' }}" tabindex="-1">
+        {% if request.state.demo %}
+            <div class="demo-banner"><strong>Демо-режим</strong><span>Цены и акции меняются в тестовом каталоге.</span></div>
+        {% endif %}
         {% block content %}{% endblock %}
     </main>
 </body>

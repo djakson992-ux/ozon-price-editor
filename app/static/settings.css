@@ -54,6 +54,32 @@ a { color: var(--blue); text-underline-offset: 3px; }
 .login-card form { display: grid; gap: 8px; }
 .login-card label { margin: 4px 0 0; }
 .login-card button { margin-top: 9px; min-height: 40px; }
+.login-card .login-demo {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--accent-soft);
+    cursor: pointer;
+}
+.login-demo input { margin: 4px 0 0; }
+.login-demo small { display: block; color: var(--muted); }
+.demo-banner {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 9px;
+    margin: 0 0 12px;
+    padding: 8px 11px;
+    border-left: 3px solid var(--accent);
+    border-radius: 4px;
+    background: var(--accent-soft);
+    color: var(--blue);
+    font-size: .84rem;
+}
 
 .sidebar {
     position: sticky;

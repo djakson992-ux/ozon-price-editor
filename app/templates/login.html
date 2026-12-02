@@ -12,10 +12,16 @@
         <h1 id="login-heading">Вход</h1>
         {% if error %}<p class="error" role="alert" id="login-error">{{ error }}</p>{% endif %}
         <form action="/login" method="post"{% if error %} aria-describedby="login-error"{% endif %}>
+            {% if login_required %}
             <label for="login-username">Логин</label>
             <input type="text" id="login-username" name="username" autocomplete="username" maxlength="128" required>
             <label for="login-password">Пароль</label>
             <input type="password" id="login-password" name="password" autocomplete="current-password" maxlength="256" required>
+            {% endif %}
+            <label class="login-demo">
+                <input type="checkbox" name="demo" value="true"{% if demo %} checked{% endif %}>
+                <span>Демо-режим<small>Вымышленные товары и пробное изменение цен</small></span>
+            </label>
             <button type="submit">Войти</button>
         </form>
     </main>

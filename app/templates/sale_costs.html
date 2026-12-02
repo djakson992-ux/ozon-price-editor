@@ -40,7 +40,7 @@
             <p class="cost-note payout-scenario" hidden>При новой цене используем последнюю ставку комиссии и тарифы логистики. Эквайринг пересчитываем пропорционально цене.</p>
             <p class="cost-note">
                 Хранение и поставки FBO, продвижение, платные услуги и надбавки зависят от операций продавца.
-                <a href="https://seller.ozon.ru/media/beginners/za-chto-platyat-prodavcy-na-ozon/">Как Ozon считает расходы</a>
+                {% if not request.state.demo %}<a href="https://seller.ozon.ru/media/beginners/za-chto-platyat-prodavcy-na-ozon/">Как Ozon считает расходы</a>{% endif %}
             </p>
         </div>
     </td>

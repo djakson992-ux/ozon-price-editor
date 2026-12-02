@@ -27,6 +27,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.auth import ATTEMPT_WINDOW, SESSION_COOKIE, SESSION_LIFETIME, LoginSessions
 from app.catalog_filters import CATALOG_PAGE_SIZES, NUMERIC_FIELDS, OPERATORS, PRICE_FIELDS, CatalogFilters
+from app.demo import open_demo_store, refresh_demo_snapshot, simulate_price_changes
 from app.ozon import STATUS_TABS, CatalogError, ConnectionCheck, check_connection, fetch_catalog
 from app.price_feed import (
     DEFAULT_FEED_MARKUP, FEED_INTERVAL_MINUTES, FeedError, feed_markup_percent, fetch_feed, retail_price,
@@ -43,6 +44,7 @@ from app.storage import SettingsStore
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.settings = SettingsStore(Path("/data/settings.sqlite3"), Path("/keys/settings.key"))
     app.state.settings.recover_price_batches()
+    app.state.demo = open_demo_store(Path("/data/demo.sqlite3"), Path("/keys/demo.key"))
     feed_task = create_task(refresh_feed_periodically(app.state.settings))
     try:
         yield
@@ -56,7 +58,8 @@ app = FastAPI(title="Ozon Price Editor", lifespan=lifespan, docs_url=None, redoc
 public_host = getenv("OZON_EDITOR_PUBLIC_HOST")
 login_username = getenv("OZON_EDITOR_LOGIN", "")
 password_verifier = getenv("OZON_EDITOR_PASSWORD_HASH", "")
-login_sessions = LoginSessions(login_username, password_verifier) if public_host or login_username or password_verifier else None
+login_required = bool(public_host or login_username or password_verifier)
+login_sessions = LoginSessions(login_username, password_verifier) if login_required else LoginSessions()
 secure_session = bool(public_host)
 session_cookie = SESSION_COOKIE if secure_session else "ozon-editor"
 allowed_hosts = ["127.0.0.1", "localhost"]
@@ -74,7 +77,7 @@ catalog_sync = Lock()
 price_draft_rows = TypeAdapter(list[tuple[int, bool, str, str, str, str]])
 page_headers = {
     "Cache-Control": "no-store",
-    "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src https://*.ozone.ru; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' https://*.ozone.ru; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     "X-Content-Type-Options": "nosniff",
 }
 
@@ -82,10 +85,16 @@ page_headers = {
 @app.middleware("http")
 async def require_session(request: Request, call_next):
     path = request.url.path
-    if login_sessions and path not in {"/login", "/health"} and not path.startswith("/static/"):
-        if not login_sessions.valid(request.cookies.get(session_cookie, "")):
+    if path not in {"/login", "/health"} and not path.startswith("/static/"):
+        mode = login_sessions.demo_mode(request.cookies.get(session_cookie, ""))
+        if login_required and mode is None:
             return RedirectResponse("/login", status_code=303, headers={"Cache-Control": "no-store"})
-        request.state.signed_in = True
+        request.state.signed_in = mode is not None
+        request.state.demo = mode is True
+        request.state.local_mode_switch = not login_required and mode is None
+        request.state.settings = request.app.state.demo if mode is True else request.app.state.settings
+        if mode is True and (path == "/settings" or path.startswith("/settings/")) and request.method not in {"GET", "HEAD"}:
+            return PlainTextResponse("Настройки подключения недоступны в демо-режиме.", status_code=403)
     return await call_next(request)
 
 
@@ -191,7 +200,7 @@ def render_settings(
     markup: str | None = None,
     status_code: int = 200,
 ) -> HTMLResponse:
-    store: SettingsStore = request.app.state.settings
+    store: SettingsStore = request.state.settings
     saved = store.get()
     feed = store.price_feed()
     return templates.TemplateResponse(
@@ -223,47 +232,49 @@ def home() -> RedirectResponse:
     return RedirectResponse("/products", status_code=303)
 
 
-def render_login(request: Request, *, error: str | None = None, status_code: int = 200) -> HTMLResponse:
+def render_login(request: Request, *, error: str | None = None, status_code: int = 200, demo: bool = False) -> HTMLResponse:
     headers = dict(page_headers)
     if status_code == 429:
         headers["Retry-After"] = str(ATTEMPT_WINDOW)
     return templates.TemplateResponse(
-        request=request, name="login.html", context={"error": error}, headers=headers, status_code=status_code,
+        request=request, name="login.html", context={"error": error, "demo": demo, "login_required": login_required},
+        headers=headers, status_code=status_code,
     )
 
 
 @app.get("/login", response_model=None)
 def login_page(request: Request) -> HTMLResponse | RedirectResponse:
-    if not login_sessions or login_sessions.valid(request.cookies.get(session_cookie, "")):
+    if login_sessions.demo_mode(request.cookies.get(session_cookie, "")) is not None:
         return RedirectResponse("/products", status_code=303, headers={"Cache-Control": "no-store"})
     return render_login(request)
 
 
 @app.post("/login", response_model=None, dependencies=[Depends(require_same_origin)])
 def login(
-    request: Request, username: Annotated[str, Form(min_length=1, max_length=128)],
-    password: Annotated[str, Form(min_length=1, max_length=256)],
+    request: Request, username: Annotated[str, Form(max_length=128)] = "",
+    password: Annotated[str, Form(max_length=256)] = "", demo: Annotated[bool, Form()] = False,
 ) -> HTMLResponse | RedirectResponse:
-    if not login_sessions:
-        return RedirectResponse("/products", status_code=303)
     # The VPS publishes the app on loopback and NPMplus overwrites X-Real-IP.
     proxy_address = request.headers.get("x-real-ip") if public_host else None
     address = proxy_address or (request.client.host if request.client else "")
-    if not login_sessions.allow_attempt(address):
-        return render_login(request, error="Слишком много попыток. Попробуйте через минуту.", status_code=429)
-    if not login_sessions.verify(username, password):
-        return render_login(request, error="Неверный логин или пароль.", status_code=401)
+    if login_required:
+        if not login_sessions.allow_attempt(address):
+            return render_login(request, error="Слишком много попыток. Попробуйте через минуту.", status_code=429, demo=demo)
+        if not login_sessions.verify(username, password):
+            return render_login(request, error="Неверный логин или пароль.", status_code=401, demo=demo)
     login_sessions.end(request.cookies.get(session_cookie, ""))
     response = RedirectResponse("/products", status_code=303, headers={"Cache-Control": "no-store"})
-    response.set_cookie(session_cookie, login_sessions.start(), max_age=SESSION_LIFETIME,
-                        secure=secure_session, httponly=True, samesite="lax")
+    if login_required or demo:
+        response.set_cookie(session_cookie, login_sessions.start(demo=demo), max_age=SESSION_LIFETIME,
+                            secure=secure_session, httponly=True, samesite="lax")
+    else:
+        response.delete_cookie(session_cookie, httponly=True, samesite="lax")
     return response
 
 
 @app.post("/logout", dependencies=[Depends(require_same_origin)])
 def logout(request: Request) -> RedirectResponse:
-    if login_sessions:
-        login_sessions.end(request.cookies.get(session_cookie, ""))
+    login_sessions.end(request.cookies.get(session_cookie, ""))
     response = RedirectResponse("/login", status_code=303, headers={"Cache-Control": "no-store"})
     response.delete_cookie(session_cookie, secure=secure_session, httponly=True, samesite="lax")
     return response
@@ -276,6 +287,8 @@ def health() -> dict[str, str]:
 
 @app.get("/settings", response_class=HTMLResponse)
 def settings(request: Request) -> HTMLResponse:
+    if request.state.demo:
+        return templates.TemplateResponse(request=request, name="demo_settings.html", headers=page_headers)
     return render_settings(request)
 
 
@@ -296,13 +309,13 @@ def save_settings(
     if check.status != "ok":
         return render_settings(request, error=check.message, client_id=client_id, status_code=422 if check.status == "rejected" else 503)
 
-    request.app.state.settings.save(client_id, api_key, check)
+    request.state.settings.save(client_id, api_key, check)
     return RedirectResponse("/settings", status_code=303)
 
 
 @app.post("/settings/check", response_class=HTMLResponse, response_model=None, dependencies=[Depends(require_same_origin)])
 def recheck_settings(request: Request) -> HTMLResponse | RedirectResponse:
-    store: SettingsStore = request.app.state.settings
+    store: SettingsStore = request.state.settings
     saved = store.get()
     if saved is None:
         return render_settings(request, error="Сначала сохраните подключение.", status_code=409)
@@ -334,7 +347,7 @@ def save_feed_settings(
     if not catalog_sync.acquire(blocking=False):
         return render_settings(request, feed_url=url, markup=markup, feed_error="Дождитесь окончания операции с каталогом.", status_code=409)
     try:
-        store: SettingsStore = request.app.state.settings
+        store: SettingsStore = request.state.settings
         try:
             offers = fetch_feed(url)
         except FeedError as error:
@@ -354,7 +367,7 @@ def save_feed_markup(request: Request, markup: Annotated[str, Form(max_length=20
         markup_percent = feed_markup_percent(markup)
     except ValueError as error:
         return render_settings(request, markup=markup, feed_error=str(error), status_code=422)
-    if not request.app.state.settings.save_feed_markup(markup_percent):
+    if not request.state.settings.save_feed_markup(markup_percent):
         return render_settings(request, markup=markup, feed_error="Сначала подключите XML-фид.", status_code=409)
     return RedirectResponse("/settings#price-feed", status_code=303)
 
@@ -415,7 +428,7 @@ def render_products(
     status: str = "ALL", only_discounted: bool = False,
     q: str = "", batch: sqlite3.Row | None = None, view: CatalogFilters | None = None, history_page: int | None = None,
 ) -> HTMLResponse:
-    store: SettingsStore = request.app.state.settings
+    store: SettingsStore = request.state.settings
     view = view or CatalogFilters()
     page_size = CATALOG_PAGE_SIZES[view.page_size]
     account, synced_at, count, selectable_count, page, rows = store.catalog_page(
@@ -545,7 +558,7 @@ def products(
     q: Annotated[str, Query(max_length=100)] = "", batch: UUID | None = None, edit: UUID | None = None,
 ) -> HTMLResponse:
     if batch:
-        record = request.app.state.settings.price_batch(batch.hex)
+        record = request.state.settings.price_batch(batch.hex)
         if record is None:
             raise HTTPException(404, "Изменения цен не найдены.")
         return render_price_batch(request, record)
@@ -553,7 +566,7 @@ def products(
         raise HTTPException(422, "Неизвестный статус каталога.")
     entered = {}
     if edit:
-        record = request.app.state.settings.price_batch(edit.hex)
+        record = request.state.settings.price_batch(edit.hex)
         if record and record["state"] == "draft" and not outdated_price_batch(json.loads(record["changes"])):
             for item in json.loads(record["changes"]):
                 if item.get("restore_from"):
@@ -582,10 +595,13 @@ def sync_products(
         raise HTTPException(422, "Неизвестный статус каталога.")
     view = CatalogFilters.parse(QueryParams(view_query))
     scope = {"status": status, "only_discounted": only_discounted, "q": q.strip(), "view": view}
+    if request.state.demo:
+        return RedirectResponse(catalog_url(status=status, only_discounted=only_discounted, q=q.strip(),
+                                            view_query=view.query), status_code=303)
     if not catalog_sync.acquire(blocking=False):
         return render_products(request, error="Дождитесь окончания текущей операции с каталогом.", status_code=409, **scope)
     try:
-        store: SettingsStore = request.app.state.settings
+        store: SettingsStore = request.state.settings
         saved = store.get()
         if saved is None:
             return render_products(request, error="Сначала подключите кабинет Ozon в настройках.", status_code=409, **scope)
@@ -635,7 +651,7 @@ def review_prices(
     q = q.strip()
     view = CatalogFilters.parse(QueryParams(view_query))
     scope = {"status": status, "only_discounted": only_discounted, "q": q, "view": view}
-    store: SettingsStore = request.app.state.settings
+    store: SettingsStore = request.state.settings
     current_account, _, _, _, actual_page, rows = store.catalog_page(
         page, CATALOG_PAGE_SIZES[view.page_size], status, only_discounted, q, view,
     )
@@ -742,7 +758,7 @@ def render_price_batch(
 
 @app.get("/history", response_class=HTMLResponse)
 def history(request: Request, page: Annotated[int, Query(ge=1)] = 1) -> HTMLResponse:
-    store: SettingsStore = request.app.state.settings
+    store: SettingsStore = request.state.settings
     page, pages, batches = store.price_history(page, 30)
     return templates.TemplateResponse(
         request=request,
@@ -754,7 +770,7 @@ def history(request: Request, page: Annotated[int, Query(ge=1)] = 1) -> HTMLResp
 
 @app.get("/history/{batch_id}", response_class=HTMLResponse)
 def history_result(request: Request, batch_id: UUID, page: Annotated[int, Query(ge=1)] = 1) -> HTMLResponse:
-    store: SettingsStore = request.app.state.settings
+    store: SettingsStore = request.state.settings
     batch = store.price_batch(batch_id.hex)
     if batch is None or (batch["submitted_at"] is None
                          and not next(iter(json.loads(batch["changes"])), {}).get("restore_from")):
@@ -767,7 +783,7 @@ def review_restoration(
     request: Request, batch_id: UUID, page: Annotated[int, Query(ge=1)] = 1,
     product_ids: Annotated[list[int] | None, Form()] = None,
 ) -> HTMLResponse | RedirectResponse:
-    store: SettingsStore = request.app.state.settings
+    store: SettingsStore = request.state.settings
     batch = store.price_batch(batch_id.hex)
     if batch is None or batch["submitted_at"] is None:
         raise HTTPException(404, "Отправка не найдена.")
@@ -796,7 +812,7 @@ def outdated_price_batch(changes: list[dict]) -> bool:
 
 @app.get("/products/prices/{batch_id}", response_class=HTMLResponse)
 def price_batch(request: Request, batch_id: UUID) -> HTMLResponse:
-    store: SettingsStore = request.app.state.settings
+    store: SettingsStore = request.state.settings
     batch = store.price_batch(batch_id.hex)
     if batch is None:
         raise HTTPException(404, "Изменения цен не найдены.")
@@ -807,7 +823,7 @@ def price_batch(request: Request, batch_id: UUID) -> HTMLResponse:
 def confirm_prices(
     request: Request, batch_id: UUID, history_page: Annotated[int | None, Query(ge=1)] = None,
 ) -> HTMLResponse | RedirectResponse:
-    store: SettingsStore = request.app.state.settings
+    store: SettingsStore = request.state.settings
     batch = store.price_batch(batch_id.hex)
     if batch is None:
         raise HTTPException(404, "Изменения цен не найдены.")
@@ -824,6 +840,13 @@ def confirm_prices(
         saved = store.get()
         if saved is None or saved["client_id"] != batch["client_id"]:
             return render_products(request, error="Подключение изменилось. Проверьте каталог.", status_code=409)
+        if request.state.demo:
+            claimed = store.claim_prices(batch_id.hex, saved["client_id"], saved["encrypted_key"])
+            if claimed is not None:
+                changes = [PriceChange(**item) for item in json.loads(claimed["changes"])]
+                store.finish_prices(batch_id.hex, saved["client_id"], changes, simulate_price_changes(store, changes),
+                                    refresh_snapshot=refresh_demo_snapshot)
+            return RedirectResponse(result_url, status_code=303)
         try:
             api_key = store.cipher.decrypt(saved["encrypted_key"]).decode("ascii")
         except InvalidToken:
@@ -885,7 +908,7 @@ def confirm_promotion() -> RedirectResponse:
 
 @app.get("/promotions/result/{request_id}", response_class=HTMLResponse)
 def promotion_result(request: Request, request_id: UUID) -> HTMLResponse:
-    store: SettingsStore = request.app.state.settings
+    store: SettingsStore = request.state.settings
     saved = store.get()
     row = store.promotion_result(saved["client_id"], request_id.hex) if saved else None
     if row is None:

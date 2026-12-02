@@ -25,7 +25,7 @@
                                     {% elif batch.state == 'interrupted' %}
                                         <span class="status warning">Отправка прервана</span>
                                     {% elif fully_confirmed %}
-                                        <span class="status ok">Подтверждено Ozon</span>
+                                        <span class="status ok">{{ 'Сохранено в демо' if request.state.demo else 'Подтверждено Ozon' }}</span>
                                     {% else %}
                                         <span class="status warning">Подтверждено {{ batch.confirmed }} из {{ batch.product_count }}</span>
                                     {% endif %}
@@ -48,7 +48,7 @@
     {% else %}
         <section class="catalog-empty">
             <h2>Пока нет отправок</h2>
-            <p>Здесь появятся изменения после отправки цен в Ozon.</p>
+            <p>{{ 'Здесь появятся сохранённые демо-изменения.' if request.state.demo else 'Здесь появятся изменения после отправки цен в Ozon.' }}</p>
         </section>
     {% endif %}
 {% endblock %}
