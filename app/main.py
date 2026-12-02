@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from hashlib import sha256
+from os import getenv
 from pathlib import Path
 from threading import Lock
 from typing import Annotated
@@ -24,6 +25,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import QueryParams
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from app.auth import ATTEMPT_WINDOW, SESSION_COOKIE, SESSION_LIFETIME, LoginSessions
 from app.catalog_filters import CATALOG_PAGE_SIZES, NUMERIC_FIELDS, OPERATORS, PRICE_FIELDS, CatalogFilters
 from app.ozon import STATUS_TABS, CatalogError, ConnectionCheck, check_connection, fetch_catalog
 from app.price_feed import (
@@ -51,7 +53,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Ozon Price Editor", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"], www_redirect=False)
+public_host = getenv("OZON_EDITOR_PUBLIC_HOST")
+login_username = getenv("OZON_EDITOR_LOGIN", "")
+password_verifier = getenv("OZON_EDITOR_PASSWORD_HASH", "")
+login_sessions = LoginSessions(login_username, password_verifier) if public_host or login_username or password_verifier else None
+secure_session = bool(public_host)
+session_cookie = SESSION_COOKIE if secure_session else "ozon-editor"
+allowed_hosts = ["127.0.0.1", "localhost"]
+if public_host:
+    allowed_hosts.append(public_host)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts, www_redirect=False)
 root = Path(__file__).parent
 app.mount("/static", StaticFiles(directory=root / "static"), name="static")
 templates = Jinja2Templates(directory=root / "templates")
@@ -66,6 +77,16 @@ page_headers = {
     "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src https://*.ozone.ru; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     "X-Content-Type-Options": "nosniff",
 }
+
+
+@app.middleware("http")
+async def require_session(request: Request, call_next):
+    path = request.url.path
+    if login_sessions and path not in {"/login", "/health"} and not path.startswith("/static/"):
+        if not login_sessions.valid(request.cookies.get(session_cookie, "")):
+            return RedirectResponse("/login", status_code=303, headers={"Cache-Control": "no-store"})
+        request.state.signed_in = True
+    return await call_next(request)
 
 
 def format_date(value: str) -> str:
@@ -127,8 +148,9 @@ templates.env.globals["catalog_url"] = catalog_url
 
 
 def require_same_origin(request: Request) -> None:
-    if request.headers.get("origin") != f"http://{request.url.netloc}":
-        raise HTTPException(403, "Откройте форму в локальном приложении.")
+    scheme = "https" if public_host and request.url.hostname == public_host else "http"
+    if request.headers.get("origin") != f"{scheme}://{request.url.netloc}":
+        raise HTTPException(403, "Откройте форму на странице приложения.")
 
 
 def refresh_saved_feed(store: SettingsStore) -> None:
@@ -198,7 +220,53 @@ async def invalid_form(request: Request, exc: RequestValidationError) -> PlainTe
 
 @app.get("/")
 def home() -> RedirectResponse:
-    return RedirectResponse("/settings", status_code=303)
+    return RedirectResponse("/products", status_code=303)
+
+
+def render_login(request: Request, *, error: str | None = None, status_code: int = 200) -> HTMLResponse:
+    headers = dict(page_headers)
+    if status_code == 429:
+        headers["Retry-After"] = str(ATTEMPT_WINDOW)
+    return templates.TemplateResponse(
+        request=request, name="login.html", context={"error": error}, headers=headers, status_code=status_code,
+    )
+
+
+@app.get("/login", response_model=None)
+def login_page(request: Request) -> HTMLResponse | RedirectResponse:
+    if not login_sessions or login_sessions.valid(request.cookies.get(session_cookie, "")):
+        return RedirectResponse("/products", status_code=303, headers={"Cache-Control": "no-store"})
+    return render_login(request)
+
+
+@app.post("/login", response_model=None, dependencies=[Depends(require_same_origin)])
+def login(
+    request: Request, username: Annotated[str, Form(min_length=1, max_length=128)],
+    password: Annotated[str, Form(min_length=1, max_length=256)],
+) -> HTMLResponse | RedirectResponse:
+    if not login_sessions:
+        return RedirectResponse("/products", status_code=303)
+    # The VPS publishes the app on loopback and NPMplus overwrites X-Real-IP.
+    proxy_address = request.headers.get("x-real-ip") if public_host else None
+    address = proxy_address or (request.client.host if request.client else "")
+    if not login_sessions.allow_attempt(address):
+        return render_login(request, error="Слишком много попыток. Попробуйте через минуту.", status_code=429)
+    if not login_sessions.verify(username, password):
+        return render_login(request, error="Неверный логин или пароль.", status_code=401)
+    login_sessions.end(request.cookies.get(session_cookie, ""))
+    response = RedirectResponse("/products", status_code=303, headers={"Cache-Control": "no-store"})
+    response.set_cookie(session_cookie, login_sessions.start(), max_age=SESSION_LIFETIME,
+                        secure=secure_session, httponly=True, samesite="lax")
+    return response
+
+
+@app.post("/logout", dependencies=[Depends(require_same_origin)])
+def logout(request: Request) -> RedirectResponse:
+    if login_sessions:
+        login_sessions.end(request.cookies.get(session_cookie, ""))
+    response = RedirectResponse("/login", status_code=303, headers={"Cache-Control": "no-store"})
+    response.delete_cookie(session_cookie, secure=secure_session, httponly=True, samesite="lax")
+    return response
 
 
 @app.get("/health")

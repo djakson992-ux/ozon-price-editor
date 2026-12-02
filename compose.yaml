@@ -4,6 +4,10 @@ services:
   app:
     build: .
     restart: unless-stopped
+    environment:
+      OZON_EDITOR_PUBLIC_HOST: ${OZON_EDITOR_PUBLIC_HOST:-}
+      OZON_EDITOR_LOGIN: ${OZON_EDITOR_LOGIN:-}
+      OZON_EDITOR_PASSWORD_HASH: ${OZON_EDITOR_PASSWORD_HASH:-}
     ports:
       - "127.0.0.1:${OZON_EDITOR_PORT:-8000}:8000"
     volumes:

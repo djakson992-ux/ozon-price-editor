@@ -33,6 +33,28 @@ a { color: var(--blue); text-underline-offset: 3px; }
 .skip-link { position: fixed; z-index: 20; top: 8px; left: 8px; padding: 8px 12px; background: var(--surface); transform: translateY(-160%); }
 .skip-link:focus { transform: none; }
 
+.login-page {
+    display: grid;
+    grid-template: 1fr / minmax(0, 1fr);
+    place-items: center;
+    min-height: 100dvh;
+    padding: 24px;
+    background: radial-gradient(ellipse at 50% 0, var(--accent-soft), transparent 70%), #f3f5fa;
+}
+.login-page .login-card {
+    width: min(100%, 420px);
+    padding: clamp(20px, 5vw, 36px);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: 0 18px 44px #18243a12;
+}
+.login-card .brand { margin-bottom: 22px; padding: 0; }
+.login-card h1 { margin: 0 0 20px; }
+.login-card form { display: grid; gap: 8px; }
+.login-card label { margin: 4px 0 0; }
+.login-card button { margin-top: 9px; min-height: 40px; }
+
 .sidebar {
     position: sticky;
     top: 0;
@@ -81,6 +103,15 @@ a { color: var(--blue); text-underline-offset: 3px; }
     content: "";
 }
 .sidebar a:focus-visible { outline-color: #b2c2ff; }
+.sidebar-logout {
+    width: 100%;
+    border-color: transparent;
+    background: transparent;
+    color: #c6d0e2;
+    text-align: start;
+}
+.sidebar-logout:hover { border-color: transparent; background: #243149; color: #fff; }
+.sidebar-logout:focus-visible { outline-color: #b2c2ff; }
 .sidebar:has(.sync-panel) {
     display: flex;
     flex-direction: column;

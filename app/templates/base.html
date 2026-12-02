@@ -18,6 +18,11 @@
             <a href="/products"{% if active == 'products' %} aria-current="page"{% endif %}><span class="nav-icon nav-catalog" aria-hidden="true"></span>Товары</a>
             <a href="/history"{% if active == 'history' %} aria-current="page"{% endif %}><span class="nav-icon nav-history" aria-hidden="true">◷</span>История</a>
             <a href="/settings"{% if active == 'settings' %} aria-current="page"{% endif %}><span class="nav-icon nav-settings" aria-hidden="true">⚙</span>Настройки</a>
+            {% if request.state.signed_in %}
+                <form action="/logout" method="post">
+                    <button class="sidebar-logout" type="submit">Выйти</button>
+                </form>
+            {% endif %}
         </nav>
         {% block sidebar_footer %}{% endblock %}
     </aside>

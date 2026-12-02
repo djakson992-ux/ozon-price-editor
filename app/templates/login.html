@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Вход · Ozon Price Editor</title>
+    <link rel="stylesheet" href="/static/settings.css?v={{ static_versions['settings.css'] }}">
+</head>
+<body class="login-page">
+    <main class="login-card" aria-labelledby="login-heading">
+        <div class="brand"><span class="brand-mark" aria-hidden="true">₽</span> Ozon Price Editor</div>
+        <h1 id="login-heading">Вход</h1>
+        {% if error %}<p class="error" role="alert" id="login-error">{{ error }}</p>{% endif %}
+        <form action="/login" method="post"{% if error %} aria-describedby="login-error"{% endif %}>
+            <label for="login-username">Логин</label>
+            <input type="text" id="login-username" name="username" autocomplete="username" maxlength="128" required>
+            <label for="login-password">Пароль</label>
+            <input type="password" id="login-password" name="password" autocomplete="current-password" maxlength="256" required>
+            <button type="submit">Войти</button>
+        </form>
+    </main>
+</body>
+</html>
