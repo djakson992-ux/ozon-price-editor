@@ -411,7 +411,8 @@ class SettingsStore:
                         promotion_price = CASE WHEN ? IS NULL THEN promotion_price ELSE NULL END
                     WHERE client_id = ? AND product_id = ?
                 """, (
-                    (item.new_price, item.new_price or item.new_min_price, item.new_price, client_id, item.product_id) for item in changes
+                    (item.new_price, item.new_min_price if item.restore_from else item.new_price or item.new_min_price,
+                     item.new_price, client_id, item.product_id) for item in changes
                     if item.discount_percent is None and results[item.product_id].status in {"updated", "already"}
                 ))
                 connection.executemany("INSERT OR IGNORE INTO ozon_promo_stale VALUES (?, ?)", (

@@ -23,6 +23,7 @@ class PriceChange:
     new_min_price: str | None = None
     promotion: dict[str, Any] | None = None
     percent_from_old: str | None = None
+    restore_from: str | None = None
 
 
 @dataclass(frozen=True)
@@ -66,7 +67,9 @@ def import_prices(client: httpx.Client, changes: list[PriceChange]) -> dict[int,
     rows = []
     for change in changes:
         item = {"product_id": change.product_id, "price": change.new_price or change.previous_price, "currency_code": change.currency}
-        if change.new_price is not None:
+        if change.restore_from is not None:
+            item["min_price"] = change.new_min_price
+        elif change.new_price is not None:
             item["min_price"] = change.new_price
         elif change.new_min_price is not None:
             item["min_price"] = change.new_min_price

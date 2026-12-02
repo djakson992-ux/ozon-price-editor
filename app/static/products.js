@@ -12,6 +12,28 @@ for (const form of document.querySelectorAll("form[data-pending]")) {
     });
 }
 
+const restoreForm = document.querySelector("#restore-prices");
+if (restoreForm) {
+    const selectAll = document.querySelector("#select-restore-rows");
+    const choices = Array.from(restoreForm.elements).filter(input => input.name === "product_ids");
+    const button = restoreForm.querySelector("button");
+    const count = restoreForm.querySelector("output");
+    function updateRestorationSelection() {
+        const selected = choices.filter(input => input.checked).length;
+        selectAll.checked = selected === choices.length;
+        selectAll.indeterminate = selected > 0 && !selectAll.checked;
+        button.disabled = selected === 0;
+        count.textContent = selected ? `Выбрано ${selected}` : "";
+    }
+    selectAll.addEventListener("change", () => {
+        for (const input of choices) input.checked = selectAll.checked;
+        updateRestorationSelection();
+    });
+    for (const input of choices) input.addEventListener("change", updateRestorationSelection);
+    window.addEventListener("pageshow", updateRestorationSelection);
+    updateRestorationSelection();
+}
+
 function placeTablePopover(panel, trigger) {
     const anchor = trigger.getBoundingClientRect();
     const left = Math.min(anchor.left, document.documentElement.clientWidth - panel.offsetWidth - 8);

@@ -314,6 +314,33 @@ def prices_after_submission(change: dict, result: dict) -> tuple[str | None, str
     return None, None
 
 
+def price_restorations(batch: sqlite3.Row, changes: dict[int, dict], results: dict, products: dict[int, sqlite3.Row]) -> dict[int, PriceChange]:
+    if batch["state"] not in {"finished", "interrupted"}:
+        return {}
+    restorations = {}
+    for identifier, change in changes.items():
+        item = products.get(identifier)
+        if (item is None or item["archived"] or item["is_discounted"] != 0 or not item["price"]
+                or item["currency"] != change["currency"] or item["offer_id"] != change["offer_id"]
+                or not re.fullmatch(r"[A-Z]{3}", change["currency"] or "")):
+            continue
+        after_price, after_minimum = prices_after_submission(change, results.get(str(identifier), {}))
+        if after_price is None:
+            continue
+        try:
+            price = money_input(change["previous_price"] or "")
+            minimum = money_input(change.get("previous_min_price") or "")
+        except ValueError:
+            continue
+        if Decimal(minimum) > Decimal(price) or (same_amount(price, after_price) and same_amount(minimum, after_minimum)):
+            continue
+        restorations[identifier] = PriceChange(
+            identifier, item["offer_id"], item["name"] or change["name"], item["currency"], item["price"], price,
+            previous_min_price=item["min_price"], new_min_price=minimum, restore_from=batch["id"],
+        )
+    return restorations
+
+
 def render_products(
     request: Request, page: int = 1, *, error: str | None = None,
     status_code: int = 200, entered: dict[int, dict[str, str]] | None = None,
@@ -330,8 +357,11 @@ def render_products(
     batch_changes = {item["product_id"]: item for item in json.loads(batch["changes"])} if batch else {}
     batch_results = json.loads(batch["results"]) if batch and batch["results"] else {}
     submitted_result = bool(batch and batch["submitted_at"])
+    restorable_ids = set()
     if batch and account:
         products = store.get_products(account, list(batch_changes))
+        if submitted_result and history_page:
+            restorable_ids = set(price_restorations(batch, batch_changes, batch_results, products))
         rows = [products.get(identifier) or {
             "product_id": identifier, "name": change["name"], "offer_id": change["offer_id"], "currency": change["currency"],
             "price": change["previous_price"], "min_price": change.get("previous_min_price"), "old_price": None,
@@ -423,6 +453,8 @@ def render_products(
             "filter_operators": OPERATORS,
             "batch": batch,
             "history_page": history_page,
+            "restorable_ids": restorable_ids,
+            "restore_from": next(iter(batch_changes.values()), {}).get("restore_from"),
             "batch_changes": batch_changes,
             "batch_results": batch_results,
             "submitted_result": submitted_result,
@@ -455,6 +487,8 @@ def products(
         record = request.app.state.settings.price_batch(edit.hex)
         if record and record["state"] == "draft" and not outdated_price_batch(json.loads(record["changes"])):
             for item in json.loads(record["changes"]):
+                if item.get("restore_from"):
+                    continue
                 entered[item["product_id"]] = {
                     "price": str(item["discount_percent"]) if item.get("discount_percent") is not None else (item["new_price"] or ""),
                     "percent": item.get("percent_from_old") or "",
@@ -653,14 +687,41 @@ def history(request: Request, page: Annotated[int, Query(ge=1)] = 1) -> HTMLResp
 def history_result(request: Request, batch_id: UUID, page: Annotated[int, Query(ge=1)] = 1) -> HTMLResponse:
     store: SettingsStore = request.app.state.settings
     batch = store.price_batch(batch_id.hex)
-    if batch is None or batch["submitted_at"] is None:
+    if batch is None or (batch["submitted_at"] is None
+                         and not next(iter(json.loads(batch["changes"])), {}).get("restore_from")):
         raise HTTPException(404, "Отправка не найдена.")
     return render_price_batch(request, batch, history_page=page)
 
 
+@app.post("/history/{batch_id}/restore", response_model=None, dependencies=[Depends(require_same_origin)])
+def review_restoration(
+    request: Request, batch_id: UUID, page: Annotated[int, Query(ge=1)] = 1,
+    product_ids: Annotated[list[int] | None, Form()] = None,
+) -> HTMLResponse | RedirectResponse:
+    store: SettingsStore = request.app.state.settings
+    batch = store.price_batch(batch_id.hex)
+    if batch is None or batch["submitted_at"] is None:
+        raise HTTPException(404, "Отправка не найдена.")
+    if not product_ids:
+        return render_price_batch(request, batch, history_page=page, status_code=422, error="Выберите товары для возврата цен.")
+    changes = {item["product_id"]: item for item in json.loads(batch["changes"])}
+    selected = set(product_ids)
+    candidates = {identifier: change for identifier, change in changes.items() if identifier in selected}
+    current = store.get_products(batch["client_id"], list(candidates))
+    restores = price_restorations(batch, candidates, json.loads(batch["results"] or "{}"), current)
+    if selected != restores.keys():
+        return render_price_batch(request, batch, history_page=page, status_code=409,
+                                  error="Некоторые выбранные товары недоступны для возврата. Проверьте выбор.")
+    draft_id = store.stage_prices(batch["client_id"], batch["page"], list(restores.values()),
+                                  batch["catalog_status"], bool(batch["only_discounted"]), batch["search"], batch["filter_query"])
+    if draft_id is None:
+        return render_products(request, error="Подключение изменилось. Проверьте каталог.", status_code=409)
+    return RedirectResponse(f"/history/{draft_id}?page={page}", status_code=303)
+
+
 def outdated_price_batch(changes: list[dict]) -> bool:
     return any((item.get("promotion") and item["promotion"]["intent"] != "leave_all")
-               or item.get("new_old_price") is not None or (item.get("new_price") is not None
+               or item.get("new_old_price") is not None or (not item.get("restore_from") and item.get("new_price") is not None
                and not same_amount(item["new_price"], item.get("new_min_price"))) for item in changes)
 
 
@@ -674,18 +735,22 @@ def price_batch(request: Request, batch_id: UUID) -> HTMLResponse:
 
 
 @app.post("/products/prices/{batch_id}/confirm", response_model=None, dependencies=[Depends(require_same_origin)])
-def confirm_prices(request: Request, batch_id: UUID) -> HTMLResponse | RedirectResponse:
+def confirm_prices(
+    request: Request, batch_id: UUID, history_page: Annotated[int | None, Query(ge=1)] = None,
+) -> HTMLResponse | RedirectResponse:
     store: SettingsStore = request.app.state.settings
     batch = store.price_batch(batch_id.hex)
     if batch is None:
         raise HTTPException(404, "Изменения цен не найдены.")
-    result_url = f"/products?batch={batch_id.hex}"
+    draft_changes = json.loads(batch["changes"])
+    history_page = (history_page or 1) if next(iter(draft_changes), {}).get("restore_from") else None
+    result_url = f"/history/{batch_id.hex}?page={history_page}" if history_page else f"/products?batch={batch_id.hex}"
     if batch["state"] != "draft":
         return RedirectResponse(result_url, status_code=303)
-    if outdated_price_batch(json.loads(batch["changes"])):
-        return render_price_batch(request, batch, status_code=409)
+    if outdated_price_batch(draft_changes):
+        return render_price_batch(request, batch, status_code=409, history_page=history_page)
     if not catalog_sync.acquire(blocking=False):
-        return render_price_batch(request, batch, error="Дождитесь окончания текущей операции с каталогом и повторите подтверждение.", status_code=409)
+        return render_price_batch(request, batch, error="Дождитесь окончания текущей операции с каталогом и повторите подтверждение.", status_code=409, history_page=history_page)
     try:
         saved = store.get()
         if saved is None or saved["client_id"] != batch["client_id"]:
@@ -693,7 +758,7 @@ def confirm_prices(request: Request, batch_id: UUID) -> HTMLResponse | RedirectR
         try:
             api_key = store.cipher.decrypt(saved["encrypted_key"]).decode("ascii")
         except InvalidToken:
-            return render_price_batch(request, batch, error="Сохраните API-ключ повторно в настройках.", status_code=409)
+            return render_price_batch(request, batch, error="Сохраните API-ключ повторно в настройках.", status_code=409, history_page=history_page)
         claimed = store.claim_prices(batch_id.hex, saved["client_id"], saved["encrypted_key"])
         if claimed is not None:
             changes = [PriceChange(**item) for item in json.loads(claimed["changes"])]

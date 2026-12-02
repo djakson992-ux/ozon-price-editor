@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% import "catalog_controls.html" as filters with context %}
-{% set title = ('Проверка изменений' if batch.state == 'draft' else 'Результат отправки') if batch else 'Товары' %}
+{% set title = (('Подтверждение возврата цен' if restore_from else 'Проверка изменений') if batch.state == 'draft' else ('Результат возврата цен' if restore_from else 'Результат отправки')) if batch else 'Товары' %}
 {% set active = 'history' if history_page else 'products' %}
+{% set compare_prices = submitted_result or restore_from %}
 {% macro product_link(href, label, name) %}
     <a href="{{ href }}" target="_blank" rel="noopener noreferrer" title="{{ label }}" aria-label="{{ label }} — {{ name }} (новая вкладка)">
         {{ caller() }}
@@ -30,9 +31,14 @@
         <div>
             <div class="catalog-title-row">
                 {% if batch %}
-                    {% set back_label = 'К истории отправок' if history_page else 'К редактированию товаров' %}
-                    {% set back_url = '/history?page=' ~ history_page if history_page else catalog_url(batch.page, batch.catalog_status, batch.only_discounted, batch.search, view_query) %}
-                    <a class="back-control" href="{{ back_url }}{% if batch.state == 'draft' and not obsolete %}&amp;edit={{ batch.id }}{% endif %}"
+                    {% if restore_from and batch.state == 'draft' %}
+                        {% set back_label = 'К исходной отправке' %}
+                        {% set back_url = '/history/' ~ restore_from ~ '?page=' ~ (history_page or 1) %}
+                    {% else %}
+                        {% set back_label = 'К истории отправок' if history_page else 'К редактированию товаров' %}
+                        {% set back_url = '/history?page=' ~ history_page if history_page else catalog_url(batch.page, batch.catalog_status, batch.only_discounted, batch.search, view_query) %}
+                    {% endif %}
+                    <a class="back-control" href="{{ back_url }}{% if batch.state == 'draft' and not restore_from and not obsolete %}&amp;edit={{ batch.id }}{% endif %}"
                        aria-label="{{ back_label }}" title="{{ back_label }}"><span aria-hidden="true">←</span></a>
                 {% endif %}
                 <h1>{{ title }}</h1>
@@ -82,15 +88,25 @@
             {% if (batch.state == 'draft' and not obsolete) or batch.state == 'sending' %}
             <div class="price-toolbar">
                 {% if batch.state == 'draft' and not obsolete %}
-                    <form method="post" action="/products/prices/{{ batch.id }}/confirm" data-pending="Отправляем изменения в Ozon…">
-                        <button type="submit">Отправить в Ozon · {{ batch_changes | length }}</button>
+                    <form method="post" action="/products/prices/{{ batch.id }}/confirm{% if history_page %}?history_page={{ history_page }}{% endif %}" data-pending="Отправляем изменения в Ozon…">
+                        <button type="submit">{{ 'Подтвердить возврат' if restore_from else 'Отправить в Ozon' }} · {{ batch_changes | length }}</button>
                     </form>
                 {% elif batch.state == 'sending' %}<a class="history-result-link" href="{{ '/history/' ~ batch.id ~ '?page=' ~ history_page if history_page else '/products?batch=' ~ batch.id }}">Проверить результат</a>{% endif %}
             </div>
             {% endif %}
             {% if obsolete %}<p class="error">Правила изменения цен обновились. Введите изменения заново.</p>{% endif %}
-            {% if batch.state == 'draft' and not obsolete %}<p class="catalog-meta">Проверьте цены и запланированный выход из акций.</p>{% endif %}
+            {% if batch.state == 'draft' and not obsolete %}
+                <p class="catalog-meta">{{ 'После подтверждения отправим в Ozon предельную цену и ограничение из исходной отправки.' if restore_from else 'Проверьте цены и запланированный выход из акций.' }}</p>
+            {% endif %}
             {% if batch.state == 'interrupted' %}<p class="error">Отправка прервалась. Сверьте товары в Ozon перед новой попыткой.</p>{% endif %}
+            {% if restorable_ids %}
+                <form id="restore-prices" class="price-toolbar" method="post" action="/history/{{ batch.id }}/restore?page={{ history_page }}">
+                    <button type="submit" class="secondary" disabled>Вернуть цены</button>
+                    <output aria-live="polite"></output>
+                </form>
+            {% elif history_page and batch.state in ('finished', 'interrupted') %}
+                <p class="catalog-meta">В этой отправке нет товаров, для которых можно вернуть обе цены.</p>
+            {% endif %}
         {% elif editable_ids %}
             <form action="/products/prices/review" method="post" id="price-review" hidden>
                 <input type="hidden" name="page" value="{{ page }}">
@@ -184,15 +200,17 @@
                 <table class="pricing-grid{% if view.compare_payouts %} compare-payouts{% endif %}">
                     <colgroup>
                         {% for key, label in columns %}
-                            {% if not submitted_result or key != 'new' %}<col class="col-{{ key }}">{% endif %}
-                            {% if submitted_result and key == 'current' %}<col class="col-new">{% endif %}
+                            {% if not compare_prices or key != 'new' %}<col class="col-{{ key }}">{% endif %}
+                            {% if compare_prices and key == 'current' %}<col class="col-new">{% endif %}
                         {% endfor %}
                     </colgroup>
                     <thead>
                         <tr>
                             <th scope="col" class="pinned-code">
-                                <div class="article-cell{% if bulk_available %} with-selection{% endif %}">
-                                    {% if bulk_available %}
+                                <div class="article-cell{% if bulk_available or restorable_ids %} with-selection{% endif %}">
+                                    {% if restorable_ids %}
+                                        <input type="checkbox" id="select-restore-rows" aria-label="Выбрать все товары, доступные для возврата цен">
+                                    {% elif bulk_available %}
                                         <label title="Выбрать все доступные товары на странице">
                                             <input type="checkbox" id="select-discount-rows" aria-label="Выбрать все доступные товары на странице">
                                         </label>
@@ -208,9 +226,9 @@
                                 {% endif %}
                                 {% if key == 'old_price' %}<th scope="col" class="rrp-cell">РРЦ цена</th>{% endif %}
                                 <th scope="col"{% if key == 'name' %} class="pinned-product"{% endif %}{% if not batch and view.sort == key %} aria-sort="{{ 'ascending' if view.direction == 'asc' else 'descending' }}"{% endif %}>
-                                    <div class="column-title">{{ 'До отправки' if submitted_result and key == 'old_price' else label }}{% if not batch %}{{ filters.sort_button(key, 'Зачёркнутая цена' if key == 'old_price' else label, key == 'old_price') }}{% endif %}</div>
+                                    <div class="column-title">{{ ('До отправки' if submitted_result else 'Перед возвратом') if key == 'old_price' and (submitted_result or restore_from) else label }}{% if not batch %}{{ filters.sort_button(key, 'Зачёркнутая цена' if key == 'old_price' else label, key == 'old_price') }}{% endif %}</div>
                                 </th>
-                                {% if submitted_result and key == 'old_price' %}<th scope="col">После отправки</th>{% endif %}
+                                {% if compare_prices and key == 'old_price' %}<th scope="col">{{ 'После отправки' if submitted_result else 'Вернуть к значениям' }}</th>{% endif %}
                             {% endfor %}
                             <th scope="col" title="Оценка по тарифам Ozon до учёта софинансирования">Затраты</th>
                             <th scope="col" class="payout-cell" title="Оценка после комиссии, эквайринга и доступной логистики Ozon">К выплате</th>
@@ -218,7 +236,7 @@
                                 {% if not batch and view.sort == 'payout_rrp' %} aria-sort="{{ 'ascending' if view.direction == 'asc' else 'descending' }}"{% endif %}>
                                 <div class="column-title"><span>К перечислению<br>от РРЦ, %</span>{% if not batch %}{{ filters.sort_button('payout_rrp', 'К перечислению от РРЦ', true) }}{% endif %}</div>
                             </th>
-                            {% if not submitted_result %}<th scope="col">Новые цены</th>{% endif %}
+                            {% if not compare_prices %}<th scope="col">Новые цены</th>{% endif %}
                             <th scope="col">Скидка, %</th>
                             <th scope="col"{% if not batch and view.sort == 'discount' %} aria-sort="{{ 'ascending' if view.direction == 'asc' else 'descending' }}"{% endif %}>
                                 <div class="column-title"><span>Итоговая скидка</span>{% if not batch %}{{ filters.sort_button('discount', 'Итоговая скидка', true) }}{% endif %}</div>
@@ -281,8 +299,14 @@
                                 {% if change %}data-planned-price="{{ change.new_price or '' }}"{% endif %}
                                 {% if leave_all %}data-planned-choice="leave_all"{% endif %}>
                                 <td class="pinned-code">
-                                    <div class="article-cell{% if bulk_available %} with-selection{% endif %}">
-                                        {% if bulk_available %}
+                                    <div class="article-cell{% if bulk_available or restorable_ids %} with-selection{% endif %}">
+                                        {% if restorable_ids %}
+                                            <div>
+                                                {% if item.product_id in restorable_ids %}
+                                                    <input type="checkbox" name="product_ids" value="{{ item.product_id }}" form="restore-prices" aria-label="Выбрать {{ name }} для возврата цен">
+                                                {% endif %}
+                                            </div>
+                                        {% elif bulk_available %}
                                             <div>
                                                 {% if can_discount %}
                                                     <label><input type="checkbox" class="discount-row-choice" aria-label="Выбрать {{ name }}"></label>
@@ -337,7 +361,7 @@
                                 </td>
                                 <td class="rrp-cell">{{ rrp | price(item.currency) }}</td>
                                 <td class="price-stack current-prices">
-                                    {% if submitted_result %}
+                                    {% if compare_prices %}
                                         <div><span>Предельная</span><strong>{{ change.previous_price | price(change.currency) }}</strong></div>
                                         <div><span>Ограничение</span><strong>{{ change.get('previous_min_price') | price(change.currency) }}</strong></div>
                                     {% else %}
@@ -346,8 +370,8 @@
                                     <div><span title="Зачёркнутая цена из XML-фида">Зачёркнутая</span><strong{% if not old_value %} title="Для артикула нет подходящей цены в XML-фиде"{% endif %}>{{ old_value | price(item.currency) }}</strong></div>
                                     {% endif %}
                                 </td>
-                                {% if submitted_result %}
-                                    {% set after_price, after_minimum = after_prices[item.product_id] %}
+                                {% if compare_prices %}
+                                    {% set after_price, after_minimum = after_prices[item.product_id] if submitted_result else (change.new_price, change.new_min_price) %}
                                     <td class="price-stack row-editor">
                                         <div><span>Предельная</span><strong{% if after_price and after_price is not same_amount(change.previous_price) %} class="changed-price"{% endif %}>{{ after_price | price(change.currency) }}</strong></div>
                                         <div><span>Ограничение</span><strong{% if after_minimum and after_minimum is not same_amount(change.get('previous_min_price')) %} class="changed-price"{% endif %}>{{ after_minimum | price(change.currency) }}</strong></div>
@@ -390,7 +414,7 @@
                                         <output class="payout-rrp-value" data-cost-value="payout_rrp" data-cost-scheme="{{ payout_scheme.name }}">≈ {{ rates[0] | cost_range(rates[1], '%') }}</output>
                                     {% else %}—{% endif %}
                                 </td>
-                                {% if not submitted_result %}<td class="price-stack row-editor">
+                                {% if not compare_prices %}<td class="price-stack row-editor">
                                     {% if can_edit %}
                                         <input type="hidden" name="product_ids" value="{{ item.product_id }}" form="price-review">
                                         <input type="hidden" name="discount_modes" value="{{ 'true' if item.is_discounted else 'false' }}" form="price-review">
