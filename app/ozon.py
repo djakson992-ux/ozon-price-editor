@@ -1,8 +1,12 @@
+import csv
+import logging
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
+from io import StringIO
+from time import sleep
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -11,6 +15,7 @@ import httpx
 from app.sale_costs import FEE_FIELDS, SCHEMES
 
 SELLER_API = "https://api-seller.ozon.ru"
+logger = logging.getLogger(__name__)
 STATUS_TABS = {
     "ALL": "Все",
     "IN_SALE": "В продаже",
@@ -96,6 +101,7 @@ class Product:
     sale_costs: dict | None = None
     sku: int | None = None
     image_url: str | None = None
+    storefront_price: str | None = None
 
 
 class CatalogError(Exception):
@@ -305,6 +311,68 @@ def product_brands(client: httpx.Client, identifiers: list[int]) -> Iterator[tup
         seen.add(cursor)
 
 
+def report_storefront_prices(content: bytes) -> dict[tuple[int, str], str]:
+    try:
+        report = StringIO(content.decode("utf-8-sig"), newline="")
+        dialect = csv.Sniffer().sniff(report.readline(), delimiters=";,\t")
+        report.seek(0)
+        rows = csv.DictReader(report, dialect=dialect)
+        if not {"Артикул", "Ozon Product ID", "Цена на сайте, ₽"}.issubset(rows.fieldnames or []):
+            raise CatalogError("В отчёте Ozon нет колонки с ценой на сайте.")
+        prices = {}
+        for row in rows:
+            raw = row.get("Цена на сайте, ₽") or ""
+            if not raw.strip():
+                continue
+            try:
+                amount = price_amount("".join(raw.split()).replace(",", "."))
+                identifier = product_id(row.get("Ozon Product ID"))
+            except CatalogError:
+                continue
+            offer_id = row.get("Артикул")
+            if offer_id and amount and Decimal(amount) > 0:
+                prices[identifier, offer_id] = amount
+        return prices
+    except (UnicodeError, csv.Error) as error:
+        raise CatalogError("Ozon вернул некорректный отчёт по товарам.") from error
+
+
+def fetch_storefront_prices(client: httpx.Client) -> dict[tuple[int, str], str]:
+    created = catalog_request(client, "/v1/report/products/create", {"language": "RU", "visibility": "ALL"})
+    result = created.get("result")
+    code = result.get("code") if isinstance(result, dict) else None
+    if not isinstance(code, str) or not code:
+        raise CatalogError("Ozon не вернул код отчёта по товарам.")
+    for attempt in range(10):
+        if attempt:
+            sleep(2)
+        result = catalog_request(client, "/v1/report/info", {"code": code}).get("result")
+        if not isinstance(result, dict) or result.get("status") in {"failed", "error"}:
+            raise CatalogError("Ozon не сформировал отчёт по товарам.")
+        file_url = result.get("file")
+        if isinstance(file_url, str) and file_url:
+            break
+    else:
+        raise CatalogError("Отчёт по товарам ещё не готов.")
+
+    try:
+        url = httpx.URL(file_url)
+        if (url.scheme != "https" or not re.fullmatch(r"ir-\d+\.ozone\.ru", url.host)
+                or url.port is not None or url.userinfo):
+            raise CatalogError("Ozon вернул неизвестный адрес файла отчёта.")
+        with httpx.Client(timeout=20, trust_env=False) as download:
+            with download.stream("GET", url) as response:
+                response.raise_for_status()
+                content = bytearray()
+                for chunk in response.iter_bytes(chunk_size=65536):
+                    content.extend(chunk)
+                    if len(content) > 16 * 1024 * 1024:
+                        raise CatalogError("Отчёт по товарам превышает допустимый размер.")
+    except (httpx.HTTPError, httpx.InvalidURL) as error:
+        raise CatalogError("Не удалось скачать файл отчёта Ozon.") from error
+    return report_storefront_prices(bytes(content))
+
+
 def fetch_catalog(client_id: str, api_key: str) -> list[Product]:
     products: dict[int, Product] = {}
     stock_schemes: dict[int, list[str]] = {}
@@ -382,5 +450,15 @@ def fetch_catalog(client_id: str, api_key: str) -> list[Product]:
                             min_price=price_amount(price.get("min_price")),
                             sale_costs=sale_cost_snapshot(item, current, seller, currency, stock_schemes.get(identifier, [])),
                         )
+
+            try:
+                storefront_prices = fetch_storefront_prices(client)
+            except CatalogError as error:
+                logger.warning("Не удалось обновить цены на сайте из отчёта Ozon: %s", error)
+            else:
+                for (identifier, offer_id), amount in storefront_prices.items():
+                    product = products.get(identifier)
+                    if product is not None and product.offer_id == offer_id and product.currency == "RUB":
+                        products[identifier] = replace(product, storefront_price=amount)
 
     return list(products.values())

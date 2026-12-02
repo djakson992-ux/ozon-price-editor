@@ -368,6 +368,9 @@
                                     <div><span>Предельная</span><strong>{{ item.price | price(item.currency) }}</strong></div>
                                     <div><span title="Ограничение для акций и стратегий">Ограничение</span><strong>{{ min_value | price(item.currency) }}</strong></div>
                                     <div><span title="Зачёркнутая цена из XML-фида">Зачёркнутая</span><strong{% if not old_value %} title="Для артикула нет подходящей цены в XML-фиде"{% endif %}>{{ old_value | price(item.currency) }}</strong></div>
+                                    {% if not batch %}
+                                        <div><span title="Цена покупателя из отчёта Ozon на момент обновления каталога">Цена на сайте</span><strong{% if not item.storefront_price %} title="В последнем отчёте Ozon нет доступной цены"{% endif %}>{{ item.storefront_price | price(item.currency) }}</strong></div>
+                                    {% endif %}
                                     {% endif %}
                                 </td>
                                 {% if compare_prices %}
