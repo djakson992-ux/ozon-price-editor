@@ -21,10 +21,10 @@ PRICE_FIELDS = {
     "min_price": ("Ограничение", "NULLIF(CAST(min_price AS REAL), 0)"),
     "old_price": ("Зачёркнутая цена", "NULLIF(CAST(old_price AS REAL), 0)"),
     "storefront_price": ("Цена на сайте", "NULLIF(CAST(storefront_price AS REAL), 0)"),
-    "rrp": ("РРЦ цена", "CAST(retail_price(old_price, (SELECT markup_percent FROM price_feed WHERE id = 1)) AS REAL)"),
 }
 NUMERIC_FIELDS = {
     **PRICE_FIELDS,
+    "rrp": ("РРЦ цена", "CAST(retail_price(old_price, (SELECT markup_percent FROM price_feed WHERE id = 1)) AS REAL)"),
     "discount": ("Итоговая скидка", """CASE WHEN CAST(old_price AS REAL) > 0 AND CAST(price AS REAL) > 0
         THEN ROUND(MAX(0, (1 - CAST(price AS REAL) / CAST(old_price AS REAL)) * 100), 1) END"""),
     "payout_rrp": ("К перечислению от РРЦ",
