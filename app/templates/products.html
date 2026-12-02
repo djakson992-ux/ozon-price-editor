@@ -224,8 +224,13 @@
                                         <div class="column-title">Остаток, шт.{% if not batch %}{{ filters.sort_button('stock', 'Остаток', true) }}{% endif %}</div>
                                     </th>
                                 {% endif %}
-                                {% if key == 'old_price' %}<th scope="col" class="rrp-cell">РРЦ цена</th>{% endif %}
-                                {% set active_price_sort = key == 'old_price' and view.sort in price_fields and not batch %}
+                                {% if key == 'old_price' %}
+                                    {% set active_rrp_sort = not batch and view.sort == 'rrp' %}
+                                    <th scope="col" class="rrp-cell"{% if active_rrp_sort %} aria-sort="{{ 'ascending' if view.direction == 'asc' else 'descending' }}"{% endif %}>
+                                        РРЦ цена{% if active_rrp_sort %} {{ '↑' if view.direction == 'asc' else '↓' }}{% endif %}
+                                    </th>
+                                {% endif %}
+                                {% set active_price_sort = key == 'old_price' and view.sort in price_fields and view.sort != 'rrp' and not batch %}
                                 <th scope="col"{% if key == 'name' %} class="pinned-product"{% endif %}{% if not batch and (view.sort == key or active_price_sort) %} aria-sort="{{ 'ascending' if view.direction == 'asc' else 'descending' }}"{% endif %}>
                                     <div class="column-title">
                                         {{ ('До отправки' if submitted_result else 'Перед возвратом') if key == 'old_price' and compare_prices else label }}

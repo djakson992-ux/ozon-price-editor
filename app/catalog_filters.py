@@ -21,6 +21,7 @@ PRICE_FIELDS = {
     "min_price": ("Ограничение", "NULLIF(CAST(min_price AS REAL), 0)"),
     "old_price": ("Зачёркнутая цена", "NULLIF(CAST(old_price AS REAL), 0)"),
     "storefront_price": ("Цена на сайте", "NULLIF(CAST(storefront_price AS REAL), 0)"),
+    "rrp": ("РРЦ цена", "CAST(retail_price(old_price, (SELECT markup_percent FROM price_feed WHERE id = 1)) AS REAL)"),
 }
 NUMERIC_FIELDS = {
     **PRICE_FIELDS,

@@ -32,8 +32,8 @@ def feed_markup_percent(value: str) -> str:
     return format(Decimal(value).normalize(), "f")
 
 
-def retail_price(old_price: str | None, markup_percent: str) -> str | None:
-    if old_price is None:
+def retail_price(old_price: str | None, markup_percent: str | None) -> str | None:
+    if old_price is None or markup_percent is None:
         return None
     factor = 1 + Decimal(markup_percent) / 100
     return format((Decimal(old_price) / factor).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP), "f")

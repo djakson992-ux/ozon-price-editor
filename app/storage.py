@@ -11,7 +11,7 @@ from cryptography.fernet import Fernet
 
 from app.catalog_filters import CATALOG_STATUS, EXACT_FIELDS, NUMERIC_FIELDS, OPERATORS, SORT_FIELDS, TEXT_FIELDS, CatalogFilters
 from app.ozon import STATUS_FLAGS, STATUS_TABS, ConnectionCheck, Product
-from app.price_feed import DEFAULT_FEED_MARKUP, FeedOffers
+from app.price_feed import DEFAULT_FEED_MARKUP, FeedOffers, retail_price
 from app.prices import PriceChange, PriceResult
 from app.sale_costs import catalog_payout_rrp
 
@@ -161,6 +161,7 @@ class SettingsStore:
         connection.row_factory = sqlite3.Row
         connection.create_function("casefold", 1, lambda value: (value or "").casefold(), deterministic=True)
         connection.create_function("payout_rrp", 6, catalog_payout_rrp, deterministic=True)
+        connection.create_function("retail_price", 2, retail_price, deterministic=True)
         return connection
 
     def get(self) -> sqlite3.Row | None:
