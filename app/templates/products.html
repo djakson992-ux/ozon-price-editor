@@ -225,8 +225,14 @@
                                     </th>
                                 {% endif %}
                                 {% if key == 'old_price' %}<th scope="col" class="rrp-cell">РРЦ цена</th>{% endif %}
-                                <th scope="col"{% if key == 'name' %} class="pinned-product"{% endif %}{% if not batch and view.sort == key %} aria-sort="{{ 'ascending' if view.direction == 'asc' else 'descending' }}"{% endif %}>
-                                    <div class="column-title">{{ ('До отправки' if submitted_result else 'Перед возвратом') if key == 'old_price' and (submitted_result or restore_from) else label }}{% if not batch %}{{ filters.sort_button(key, 'Зачёркнутая цена' if key == 'old_price' else label, key == 'old_price') }}{% endif %}</div>
+                                {% set active_price_sort = key == 'old_price' and view.sort in price_fields and not batch %}
+                                <th scope="col"{% if key == 'name' %} class="pinned-product"{% endif %}{% if not batch and (view.sort == key or active_price_sort) %} aria-sort="{{ 'ascending' if view.direction == 'asc' else 'descending' }}"{% endif %}>
+                                    <div class="column-title">
+                                        {{ ('До отправки' if submitted_result else 'Перед возвратом') if key == 'old_price' and compare_prices else label }}
+                                        {% if active_price_sort %}
+                                            <span title="Сортировка по полю «{{ price_fields[view.sort][0] }}»">{{ '↑' if view.direction == 'asc' else '↓' }}</span>
+                                        {% elif not batch and key != 'old_price' %}{{ filters.sort_button(key, label) }}{% endif %}
+                                    </div>
                                 </th>
                                 {% if compare_prices and key == 'old_price' %}<th scope="col">{{ 'После отправки' if submitted_result else 'Вернуть к значениям' }}</th>{% endif %}
                             {% endfor %}
@@ -253,7 +259,7 @@
                                 <td>{{ filters.choice_filter('brand', 'Бренд', 'Фильтр по бренду', 'Все бренды', 'brand_text', 'brand', brand_options) }}</td>
                                 <td>{{ filters.status_filter() }}</td>
                                 <td></td>
-                                <td>{{ filters.numeric_filter('old_price', '₽') }}</td>
+                                <td>{{ filters.prices_filter() }}</td>
                                 <td></td>
                                 <td>
                                     <select class="payout-scheme-select" name="payout_scheme" form="catalog-filter" aria-label="Схема для расчёта выплаты" title="Схема для обеих колонок выплат">

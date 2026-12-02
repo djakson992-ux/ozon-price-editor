@@ -16,8 +16,14 @@ TEXT_FIELDS = {
 EXACT_FIELDS = {"brand": "brand", "category_exact": "category_name"}
 CATALOG_STATUS = "CASE WHEN archived THEN 'В архиве' ELSE status_name END"
 CATALOG_PAGE_SIZES = {"50": 50, "100": 100, "200": 200, "500": 500, "all": None}
-NUMERIC_FIELDS = {
+PRICE_FIELDS = {
+    "price": ("Предельная цена", "NULLIF(CAST(price AS REAL), 0)"),
+    "min_price": ("Ограничение", "NULLIF(CAST(min_price AS REAL), 0)"),
     "old_price": ("Зачёркнутая цена", "NULLIF(CAST(old_price AS REAL), 0)"),
+    "storefront_price": ("Цена на сайте", "NULLIF(CAST(storefront_price AS REAL), 0)"),
+}
+NUMERIC_FIELDS = {
+    **PRICE_FIELDS,
     "discount": ("Итоговая скидка", """CASE WHEN CAST(old_price AS REAL) > 0 AND CAST(price AS REAL) > 0
         THEN ROUND(MAX(0, (1 - CAST(price AS REAL) / CAST(old_price AS REAL)) * 100), 1) END"""),
     "payout_rrp": ("К перечислению от РРЦ",

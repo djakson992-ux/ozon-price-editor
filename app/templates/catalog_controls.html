@@ -14,10 +14,11 @@
            name="{{ key }}" aria-label="{{ label }}" placeholder="{{ placeholder }}" maxlength="120" value="{{ view.values.get(key, '') }}">
 {% endmacro %}
 
-{% macro panel_button(key, label, caption='Условие') %}
-    <button type="button" class="column-filter{% if key in active_filters %} is-active{% endif %}" popovertarget="filter-{{ key }}"
-            aria-label="{{ label }}{% if key in active_filters %}, фильтр применён{% endif %}" title="{{ caption }}">
-        {{ caption }}{% if key in active_filters %} <span aria-hidden="true">✓</span>{% endif %}
+{% macro panel_button(key, label, caption='Условие', filtered=false) %}
+    {% set filtered = filtered or key in active_filters %}
+    <button type="button" class="column-filter{% if filtered %} is-active{% endif %}" popovertarget="filter-{{ key }}"
+            aria-label="{{ label }}{% if filtered %}, фильтр применён{% endif %}" title="{{ caption }}">
+        {{ caption }}{% if filtered %} <span aria-hidden="true">✓</span>{% endif %}
     </button>
 {% endmacro %}
 
@@ -39,6 +40,13 @@
     <div popover id="filter-{{ key }}" class="filter-panel" aria-label="{{ label }}">
         <strong>{{ label }}</strong>
         {% if hint %}<p class="filter-hint">{{ hint }}</p>{% endif %}
+        {{ numeric_fields_inputs(key, unit) }}
+        {{ panel_actions() }}
+    </div>
+{% endmacro %}
+
+{% macro numeric_fields_inputs(key, unit) %}
+        {% set selected_op = view.values.get(key ~ '_op', 'gte') %}
         <label>Условие
             <select form="catalog-filter" name="{{ key }}_op" class="filter-operator">
                 {% for op, spec in filter_operators.items() %}
@@ -46,14 +54,50 @@
                 {% endfor %}
             </select>
         </label>
-        <label>{{ 'Значение, ' ~ unit }}
+        <label><span data-range-start>{{ ('От, ' if selected_op == 'between' else 'Значение, ') ~ unit }}</span>
             <input form="catalog-filter" name="{{ key }}_value" inputmode="{{ 'numeric' if key == 'stock' else 'decimal' }}"
-                   value="{{ value }}" maxlength="24">
+                   value="{{ view.values.get(key ~ '_value', '') }}" maxlength="24" data-unit="{{ unit }}">
         </label>
         <label class="filter-range-end"{% if selected_op != 'between' %} hidden{% endif %}>До, {{ unit }}
             <input form="catalog-filter" name="{{ key }}_end" inputmode="{{ 'numeric' if key == 'stock' else 'decimal' }}"
-                   value="{{ end }}" maxlength="24">
+                   value="{{ view.values.get(key ~ '_end', '') }}" maxlength="24">
         </label>
+{% endmacro %}
+
+{% macro prices_filter() %}
+    {% set applied = price_fields | select('in', active_filters) | list %}
+    {% set sort_key = view.sort if view.sort in price_fields else '' %}
+    {% set filter_key = applied | first if applied else sort_key or 'old_price' %}
+    {% set caption = ('Условий: ' ~ applied | length) if applied else 'Фильтр и сортировка' %}
+    {{ panel_button('current-prices', 'Фильтр и сортировка текущих цен', caption, applied | length > 0) }}
+    <div popover id="filter-current-prices" class="filter-panel" aria-label="Текущие цены">
+        <strong>Текущие цены</strong>
+        <label>Сортировать по
+            <select data-price-sort>
+                <option value="">Без сортировки по цене</option>
+                {% for key, (label, _) in price_fields.items() %}
+                    <option value="{{ key }}"{% if key == sort_key %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>Порядок
+            <select data-price-direction{% if not sort_key %} disabled{% endif %}>
+                <option value="asc"{% if not sort_key or view.direction == 'asc' %} selected{% endif %}>По возрастанию</option>
+                <option value="desc"{% if sort_key and view.direction == 'desc' %} selected{% endif %}>По убыванию</option>
+            </select>
+        </label>
+        <label>Фильтровать по
+            <select data-price-filter>
+                {% for key, (label, _) in price_fields.items() %}
+                    <option value="{{ key }}"{% if key == filter_key %} selected{% endif %}>{{ label }}{% if key in applied %} ✓{% endif %}</option>
+                {% endfor %}
+            </select>
+        </label>
+        {% for key in price_fields %}
+            <div data-price-rule="{{ key }}"{% if key != filter_key %} hidden{% endif %}>
+                {{ numeric_fields_inputs(key, '₽') }}
+            </div>
+        {% endfor %}
         {{ panel_actions() }}
     </div>
 {% endmacro %}

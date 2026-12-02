@@ -75,11 +75,33 @@ if (filterForm) {
     }
     for (const trigger of document.querySelectorAll(".column-filter")) {
         const panel = document.getElementById(trigger.getAttribute("popovertarget"));
-        const operator = panel.querySelector(".filter-operator");
-        if (operator) {
+        for (const operator of panel.querySelectorAll(".filter-operator")) {
             operator.addEventListener("change", () => {
-                panel.querySelector(".filter-range-end").hidden = operator.value !== "between";
+                const fields = operator.closest("label").parentElement;
+                const between = operator.value === "between";
+                fields.querySelector(".filter-range-end").hidden = !between;
+                const start = fields.querySelector("[data-range-start]");
+                const unit = fields.querySelector("[data-unit]").dataset.unit;
+                start.textContent = `${between ? "От" : "Значение"}, ${unit}`;
             });
+        }
+        const priceFilter = panel.querySelector("[data-price-filter]");
+        const priceSort = panel.querySelector("[data-price-sort]");
+        const priceDirection = panel.querySelector("[data-price-direction]");
+        if (priceFilter) {
+            priceFilter.addEventListener("change", () => {
+                for (const rule of panel.querySelectorAll("[data-price-rule]")) {
+                    rule.hidden = rule.dataset.priceRule !== priceFilter.value;
+                }
+                placeTablePopover(panel, trigger);
+            });
+            function updatePriceSort() {
+                priceDirection.disabled = !priceSort.value;
+                filterForm.elements.sort.value = priceSort.value;
+                filterForm.elements.dir.value = priceSort.value ? priceDirection.value : "";
+            }
+            priceSort.addEventListener("change", updatePriceSort);
+            priceDirection.addEventListener("change", updatePriceSort);
         }
         panel.addEventListener("toggle", event => {
             if (event.newState !== "open") return;
@@ -87,9 +109,14 @@ if (filterForm) {
             panel.querySelector("input, select, button")?.focus();
         });
         panel.querySelector("[data-clear-filter]").addEventListener("click", () => {
-            for (const input of panel.querySelectorAll("input, select")) {
+            if (priceSort?.value) {
+                filterForm.elements.sort.value = "";
+                filterForm.elements.dir.value = "";
+            }
+            const controls = priceFilter ? "[data-price-rule] input, [data-price-rule] select" : "input, select";
+            for (const input of panel.querySelectorAll(controls)) {
                 if (input.type === "checkbox") input.checked = false;
-                else input.value = input === operator ? "gte" : "";
+                else input.value = input.classList.contains("filter-operator") ? "gte" : "";
             }
             filterForm.requestSubmit();
         });

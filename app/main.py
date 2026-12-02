@@ -24,7 +24,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import QueryParams
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.catalog_filters import CATALOG_PAGE_SIZES, NUMERIC_FIELDS, OPERATORS, CatalogFilters
+from app.catalog_filters import CATALOG_PAGE_SIZES, NUMERIC_FIELDS, OPERATORS, PRICE_FIELDS, CatalogFilters
 from app.ozon import STATUS_TABS, CatalogError, ConnectionCheck, check_connection, fetch_catalog
 from app.price_feed import (
     DEFAULT_FEED_MARKUP, FEED_INTERVAL_MINUTES, FeedError, feed_markup_percent, fetch_feed, retail_price,
@@ -450,6 +450,7 @@ def render_products(
             "category_options": categories,
             "state_options": states,
             "numeric_fields": NUMERIC_FIELDS,
+            "price_fields": PRICE_FIELDS,
             "filter_operators": OPERATORS,
             "batch": batch,
             "history_page": history_page,
